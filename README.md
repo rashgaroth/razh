@@ -1,3 +1,5 @@
+<img src="public/favicon.svg" width="76" alt="">
+
 # RAZH
 
 A local web app for managing Claude Code and Codex sessions on this Mac: browse and search every session across projects, resume or start one in any folder, drive it from a chat view with inline tool approvals, and see token and cost analytics.

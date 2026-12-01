@@ -1,1 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><style>rect{fill:oklch(0.2 0.006 70)}@media (prefers-color-scheme:dark){rect{fill:oklch(0.955 0.004 70)}}</style><rect x="3" y="3" width="26" height="26" rx="9"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="RAZH">
+  <title>RAZH</title>
+  <style>@media (prefers-color-scheme: dark) { .ink { stroke: oklch(0.955 0.004 70) } }</style>
+  <!-- The beam starts at the bowl's lower edge, so no colour reaches the counter. -->
+  <clipPath id="belowBowl"><rect x="0" y="23.6" width="64" height="40.4"/></clipPath>
+  <g transform="translate(0.96 -0.36) scale(1.02)">
+    <g clip-path="url(#belowBowl)" stroke-width="2.5" stroke-linecap="butt">
+      <line x1="24.86" y1="19.61" x2="54.94" y2="57.67" stroke="oklch(0.6 0.19 27)"/>
+      <line x1="22.90" y1="21.16" x2="52.98" y2="59.22" stroke="oklch(0.52 0.21 302)"/>
+      <line x1="20.94" y1="22.71" x2="51.02" y2="60.78" stroke="oklch(0.8 0.16 92)"/>
+      <line x1="18.98" y1="24.26" x2="49.06" y2="62.33" stroke="oklch(0.65 0.16 152)"/>
+    </g>
+    <path class="ink" d="M16.5 50V9.5h12a9 9 0 0 1 0 18h-12" fill="none" stroke="oklch(0.2 0.006 70)" stroke-width="9"/>
+  </g>
+</svg>
