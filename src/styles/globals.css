@@ -1,0 +1,522 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "@fontsource/poppins/latin-400.css";
+@import "@fontsource/poppins/latin-500.css";
+@import "@fontsource/poppins/latin-600.css";
+@import "@fontsource/geist-mono/latin-400.css";
+@import "@fontsource/geist-mono/latin-500.css";
+
+@source "../../node_modules/streamdown/dist/*.js";
+@source "../../node_modules/@streamdown/code/dist/*.js";
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * Pebble instrument tokens.
+ * Neutrals are tinted toward a warm paper hue (h = 70) at very low chroma.
+ * Status colors are the only chromatic values and stay low in chroma.
+ */
+:root {
+  --hue: 70;
+
+  --paper: oklch(0.985 0.004 var(--hue));
+  --paper-2: oklch(0.962 0.005 var(--hue));
+  --paper-3: oklch(0.93 0.006 var(--hue));
+  --hairline: oklch(0.89 0.006 var(--hue));
+  --ink-3: oklch(0.53 0.008 var(--hue));
+  --ink-2: oklch(0.4 0.008 var(--hue));
+  --ink: oklch(0.2 0.006 var(--hue));
+
+  --status-running: oklch(0.6 0.12 155);
+  --status-waiting: oklch(0.68 0.13 72);
+  --status-error: oklch(0.58 0.16 27);
+  /* Session tab marks: provider identity plus the pin. Icons only, never text. */
+  --brand-claude: oklch(0.63 0.14 40);
+  --brand-codex: oklch(0.55 0.17 275);
+  /* The same marks on an inverted ink pill (the active row): the other theme's shade. */
+  --brand-claude-on-ink: oklch(0.72 0.13 42);
+  --brand-codex-on-ink: oklch(0.72 0.13 275);
+  --pin: oklch(0.6 0.17 355);
+  /* Archive action in the session menu. */
+  --archive: oklch(0.58 0.11 225);
+  /* Unread sessions: the dot on the row, on a collapsed project, and the menu icon. */
+  --unread: oklch(0.6 0.17 255);
+  /* Auto-edit permission mode icon. */
+  --mode-edit: oklch(0.56 0.15 295);
+  /* Plan mode: the composer and the main sheet glow in this red while it is on. AA on paper for the label. */
+  --plan: oklch(0.56 0.2 25);
+  /* Meter rings (context window, plan usage) while there is room; amber and red reuse the status hues. */
+  --meter-ok: oklch(0.58 0.14 250);
+  /* Links are the one interactive hue: blue, AA on paper and paper-2. */
+  --link: oklch(0.52 0.15 258);
+  /* Diff line counts (+N −M); darker than the diff fills so small text stays AA. */
+  --diff-add-fg: oklch(0.48 0.13 150);
+  --diff-del-fg: oklch(0.52 0.17 27);
+
+  /*
+   * Terminal well: dark in both themes, like a real terminal, with a muted
+   * ANSI palette tuned for it. 0-7 normal, 8-15 bright.
+   */
+  --term-bg: oklch(0.205 0.006 var(--hue));
+  --term-fg: oklch(0.89 0.006 var(--hue));
+  --term-muted: oklch(0.62 0.008 var(--hue));
+  --term-0: oklch(0.36 0.008 var(--hue));
+  --term-1: oklch(0.7 0.14 27);
+  --term-2: oklch(0.76 0.13 150);
+  --term-3: oklch(0.83 0.12 90);
+  --term-4: oklch(0.72 0.11 255);
+  --term-5: oklch(0.74 0.12 330);
+  --term-6: oklch(0.79 0.09 205);
+  --term-7: oklch(0.86 0.006 var(--hue));
+  --term-8: oklch(0.56 0.008 var(--hue));
+  --term-9: oklch(0.77 0.14 27);
+  --term-10: oklch(0.83 0.13 150);
+  --term-11: oklch(0.89 0.11 90);
+  --term-12: oklch(0.79 0.1 255);
+  --term-13: oklch(0.81 0.11 330);
+  --term-14: oklch(0.86 0.08 205);
+  --term-15: oklch(0.97 0.004 var(--hue));
+
+  /* shadcn mapping */
+  --background: var(--paper);
+  --foreground: var(--ink);
+  --card: var(--paper);
+  --card-foreground: var(--ink);
+  --popover: var(--paper);
+  --popover-foreground: var(--ink);
+  --primary: var(--ink);
+  --primary-foreground: var(--paper);
+  --secondary: var(--paper-2);
+  --secondary-foreground: var(--ink);
+  --muted: var(--paper-2);
+  --muted-foreground: var(--ink-3);
+  --accent: var(--paper-3);
+  --accent-foreground: var(--ink);
+  --destructive: var(--status-error);
+  --border: var(--hairline);
+  --input: var(--hairline);
+  --ring: oklch(0.53 0.008 var(--hue) / 0.6);
+  --sidebar: var(--paper-2);
+  --sidebar-foreground: var(--ink);
+  --sidebar-primary: var(--ink);
+  --sidebar-primary-foreground: var(--paper);
+  --sidebar-accent: var(--paper-3);
+  --sidebar-accent-foreground: var(--ink);
+  --sidebar-border: var(--hairline);
+  --sidebar-ring: var(--ring);
+  --radius: 10px;
+
+  color-scheme: light;
+}
+
+.dark {
+  --paper: oklch(0.175 0.004 var(--hue));
+  --paper-2: oklch(0.205 0.005 var(--hue));
+  --paper-3: oklch(0.25 0.006 var(--hue));
+  --hairline: oklch(0.29 0.006 var(--hue));
+  --ink-3: oklch(0.66 0.008 var(--hue));
+  --ink-2: oklch(0.8 0.006 var(--hue));
+  --ink: oklch(0.955 0.004 var(--hue));
+
+  --status-running: oklch(0.72 0.12 155);
+  --status-waiting: oklch(0.78 0.12 75);
+  --status-error: oklch(0.68 0.15 27);
+  --brand-claude: oklch(0.72 0.13 42);
+  --brand-codex: oklch(0.72 0.13 275);
+  --brand-claude-on-ink: oklch(0.6 0.14 40);
+  --brand-codex-on-ink: oklch(0.52 0.17 275);
+  --pin: oklch(0.74 0.14 355);
+  --archive: oklch(0.74 0.1 225);
+  --unread: oklch(0.72 0.14 255);
+  --mode-edit: oklch(0.74 0.12 295);
+  --plan: oklch(0.7 0.18 25);
+  --meter-ok: oklch(0.72 0.12 250);
+  --link: oklch(0.76 0.11 255);
+  --diff-add-fg: oklch(0.78 0.13 150);
+  --diff-del-fg: oklch(0.74 0.14 27);
+
+  --ring: oklch(0.66 0.008 var(--hue) / 0.6);
+  /* A shade below the page so the terminal still reads as a well in dark mode. */
+  --term-bg: oklch(0.14 0.004 var(--hue));
+
+  color-scheme: dark;
+}
+
+@theme inline {
+  --font-sans: "Poppins", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "SF Mono", monospace;
+
+  /* Small-by-preference type scale (base 12.5px). */
+  --text-2xs: 10.5px;
+  --text-2xs--line-height: 14px;
+  --text-xs: 11.5px;
+  --text-xs--line-height: 16px;
+  --text-sm: 12.5px;
+  --text-sm--line-height: 18px;
+  --text-base: 14px;
+  --text-base--line-height: 20px;
+  --text-lg: 17.5px;
+  --text-lg--line-height: 24px;
+  --text-xl: 22px;
+  --text-xl--line-height: 28px;
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+
+  --color-paper: var(--paper);
+  --color-paper-2: var(--paper-2);
+  --color-paper-3: var(--paper-3);
+  --color-hairline: var(--hairline);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-running: var(--status-running);
+  --color-waiting: var(--status-waiting);
+  --color-error: var(--status-error);
+  --color-claude: var(--brand-claude);
+  --color-codex: var(--brand-codex);
+  --color-claude-on-ink: var(--brand-claude-on-ink);
+  --color-codex-on-ink: var(--brand-codex-on-ink);
+  --color-archive: var(--archive);
+  --color-unread: var(--unread);
+  --color-mode-edit: var(--mode-edit);
+  --color-pin: var(--pin);
+  --color-plan: var(--plan);
+  --color-meter-ok: var(--meter-ok);
+  --color-link: var(--link);
+  --color-diff-add: var(--diff-add-fg);
+  --color-diff-del: var(--diff-del-fg);
+  --color-term: var(--term-bg);
+  --color-term-fg: var(--term-fg);
+  --color-term-muted: var(--term-muted);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans text-sm antialiased;
+    font-feature-settings: "ss01";
+    overflow: hidden;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  /* Thin, theme-aware scrollbars instead of the platform default. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--paper-3) transparent;
+  }
+
+  code,
+  kbd,
+  pre {
+    @apply font-mono;
+  }
+}
+
+@layer utilities {
+  /* Squircle surface with a rounded-rect fallback. */
+  .squircle {
+    corner-shape: squircle;
+  }
+
+  /* Tactile press feedback for anything pressable. */
+  .pressable {
+    transition: transform 160ms var(--ease-out);
+  }
+  .pressable:active {
+    transform: scale(0.97);
+  }
+
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Slow breathing ring for running sessions. */
+@keyframes breathe {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  50% {
+    transform: scale(1.6);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-property: opacity, color, background-color !important;
+  }
+}
+
+/*
+ * Streamdown (assistant markdown) aligned to the pebble surfaces: one tone
+ * step for code, no box inside a box, actions only on hover.
+ */
+.md [data-streamdown="code-block"] {
+  corner-shape: squircle;
+  margin-block: 0.5rem;
+  gap: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-lg);
+  padding: 0;
+  background: var(--paper-2);
+}
+.md [data-streamdown="code-block-header"] {
+  height: 1.75rem;
+  padding: 0.375rem 0.75rem 0;
+  color: var(--ink-3);
+  font-size: var(--text-2xs);
+}
+/* No language label: no header row. */
+.md [data-streamdown="code-block-header"]:has(> span:empty) {
+  display: none;
+}
+.md [data-streamdown="code-block-body"] {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  padding: 0.75rem 1rem;
+  background: transparent;
+  font-size: var(--text-xs);
+}
+.md [data-streamdown="code-block-actions"] {
+  opacity: 0;
+  transition: opacity 150ms var(--ease-out);
+}
+.md [data-streamdown="code-block"]:hover [data-streamdown="code-block-actions"],
+.md [data-streamdown="code-block-actions"]:focus-within {
+  opacity: 1;
+}
+.md [data-streamdown="inline-code"] {
+  border-radius: var(--radius-sm);
+  background: var(--paper-2);
+  padding: 0.05rem 0.3rem;
+  font-size: 0.92em;
+}
+/* Markdown in a user bubble: the bubble is paper-2, so code steps back to paper, and the bubble's padding owns the edges. */
+.md-bubble [data-streamdown="code-block"],
+.md-bubble [data-streamdown="inline-code"] {
+  background: var(--paper);
+}
+.md-bubble > :first-child {
+  margin-top: 0;
+}
+.md-bubble > :last-child {
+  margin-bottom: 0;
+}
+.md [data-streamdown="table-wrapper"] {
+  corner-shape: squircle;
+  border-color: var(--hairline);
+  border-radius: var(--radius-lg);
+}
+
+
+/* Block cursor on a command that is still running. */
+@keyframes term-blink {
+  50% {
+    opacity: 0;
+  }
+}
+.term-cursor {
+  animation: term-blink 1.1s steps(1) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .term-cursor {
+    animation: none;
+  }
+}
+
+/*
+ * Bottom edge of the chat scroll area: an eased paper gradient (more stops than
+ * a straight fade, so it does not band) that the content sinks into.
+ */
+.scroll-sink {
+  background: linear-gradient(
+    to top,
+    var(--paper) 0%,
+    color-mix(in oklch, var(--paper) 86%, transparent) 22%,
+    color-mix(in oklch, var(--paper) 62%, transparent) 45%,
+    color-mix(in oklch, var(--paper) 30%, transparent) 70%,
+    transparent 100%
+  );
+}
+
+/*
+ * Plan mode ("sport mode"): the composer gets a red ring and glow, and the
+ * main sheet an inner red edge, while plan mode is on or `/plan` is typed.
+ * Only the pseudo-element's opacity moves, so no shadow repaints per frame.
+ */
+.plan-glow::after,
+.plan-frame::after,
+.plan-row::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  corner-shape: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 120ms var(--ease-out);
+}
+.plan-glow::after {
+  box-shadow:
+    0 0 0 1px var(--plan),
+    0 0 24px -2px color-mix(in oklch, var(--plan) 50%, transparent);
+}
+.plan-frame::after {
+  z-index: 40;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in oklch, var(--plan) 70%, transparent),
+    inset 0 0 64px -16px color-mix(in oklch, var(--plan) 55%, transparent);
+}
+.plan-row::after {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in oklch, var(--plan) 75%, transparent),
+    inset 0 0 14px -4px color-mix(in oklch, var(--plan) 55%, transparent),
+    0 0 12px -3px color-mix(in oklch, var(--plan) 45%, transparent);
+}
+.plan-glow[data-plan='true']::after,
+.plan-row[data-plan-row]::after,
+.plan-frame:has([data-plan='true'])::after {
+  opacity: 1;
+  transition-duration: 240ms;
+}
+
+/*
+ * Bypass: the composer alone gets a red edge and glow (never the sheet or the
+ * row). It sits on ::before so switching between Plan and Bypass crossfades
+ * the two layers instead of jumping one shadow.
+ */
+.plan-glow::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  corner-shape: inherit;
+  pointer-events: none;
+  opacity: 0;
+  box-shadow:
+    0 0 0 1px var(--status-error),
+    0 0 24px -2px color-mix(in oklch, var(--status-error) 50%, transparent);
+  transition: opacity 120ms var(--ease-out);
+}
+.plan-glow[data-bypass='true']::before {
+  opacity: 1;
+  transition-duration: 240ms;
+}
+
+/* The context column opening or closing from its button (see SessionWorkspace). */
+.panels-gliding [data-panel] {
+  transition: flex-grow 320ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .panels-gliding [data-panel] {
+    transition: none;
+  }
+}
+
+/*
+ * Rail: every item owns a hue (`--h`, set inline). Resting icons are a soft
+ * shade of it, hover deepens it, and the active item sits on a tint of the
+ * same hue. The pill slides between items and its tint morphs from the last
+ * item's hue (`--h-from`) to the new one, so the move reads as one object.
+ */
+.rail-icon {
+  color: oklch(0.54 0.11 var(--h));
+  transition: color 150ms ease;
+}
+.rail-btn:hover .rail-icon,
+.rail-btn:focus-visible .rail-icon {
+  color: oklch(0.49 0.15 var(--h));
+}
+.rail-btn[aria-current] .rail-icon {
+  color: oklch(0.46 0.16 var(--h));
+}
+.rail-pill {
+  background-color: oklch(0.905 0.05 var(--h));
+  box-shadow: inset 0 0 0 1px oklch(0.46 0.16 var(--h) / 0.12);
+  transition:
+    background-color 280ms var(--ease-out),
+    box-shadow 280ms var(--ease-out);
+}
+@starting-style {
+  .rail-pill {
+    background-color: oklch(0.905 0.05 var(--h-from, var(--h)));
+    box-shadow: inset 0 0 0 1px oklch(0.46 0.16 var(--h-from, var(--h)) / 0.12);
+  }
+}
+
+.dark .rail-icon {
+  color: oklch(0.72 0.09 var(--h));
+}
+.dark .rail-btn:hover .rail-icon,
+.dark .rail-btn:focus-visible .rail-icon {
+  color: oklch(0.8 0.12 var(--h));
+}
+.dark .rail-btn[aria-current] .rail-icon {
+  color: oklch(0.87 0.11 var(--h));
+}
+.dark .rail-pill {
+  background-color: oklch(0.32 0.065 var(--h));
+  box-shadow: inset 0 0 0 1px oklch(0.87 0.11 var(--h) / 0.1);
+}
+@starting-style {
+  .dark .rail-pill {
+    background-color: oklch(0.32 0.065 var(--h-from, var(--h)));
+    box-shadow: inset 0 0 0 1px oklch(0.87 0.11 var(--h-from, var(--h)) / 0.1);
+  }
+}

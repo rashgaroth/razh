@@ -1,0 +1,107 @@
+import { motion } from 'motion/react'
+import { useId, useRef, type ComponentType } from 'react'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { cn } from '@/lib/utils'
+
+export type SegmentOption<T extends string> = {
+  value: T
+  label: string
+  danger?: boolean
+  /** Shown instead of the label, which moves to a tooltip and the accessible name. */
+  icon?: ComponentType<{ className?: string }>
+  iconClass?: string
+}
+
+/**
+ * Radio group drawn as a segmented control with a sliding pill. Arrow keys move
+ * the choice. Text options get an ink pill; icon options a raised paper pill, so
+ * the icons keep their own color.
+ */
+export function Segmented<T extends string>({
+  value,
+  options,
+  onChange,
+  label,
+  className,
+}: {
+  value: T
+  options: SegmentOption<T>[]
+  onChange: (v: T) => void
+  label: string
+  className?: string
+}) {
+  const pillId = useId()
+  const refs = useRef<(HTMLButtonElement | null)[]>([])
+  const index = options.findIndex((o) => o.value === value)
+
+  function move(delta: number) {
+    const next = (index + delta + options.length) % options.length
+    onChange(options[next].value)
+    refs.current[next]?.focus()
+  }
+
+  return (
+    <div
+      role="radiogroup"
+      aria-label={label}
+      className={cn('squircle inline-flex h-9 items-center gap-0.5 rounded-lg bg-paper-2 p-1', className)}
+      onKeyDown={(e) => {
+        const delta = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]
+        if (delta) {
+          e.preventDefault()
+          move(delta)
+        }
+      }}
+    >
+      {options.map((o, i) => {
+        const active = o.value === value
+        const Icon = o.icon
+        const button = (
+          <button
+            key={o.value}
+            ref={(el) => void (refs.current[i] = el)}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            aria-label={Icon ? o.label : undefined}
+            tabIndex={active ? 0 : -1}
+            onClick={() => onChange(o.value)}
+            className={cn(
+              'pressable relative h-full rounded-md px-3 text-xs font-medium transition-colors duration-150',
+              Icon ? 'group grid place-items-center' : active ? 'text-paper' : 'text-ink-3 hover:text-ink',
+            )}
+          >
+            {active && (
+              <motion.span
+                layoutId={pillId}
+                transition={{ type: 'spring', duration: 0.35, bounce: 0.12 }}
+                className={cn(
+                  'squircle absolute inset-0 rounded-md',
+                  Icon ? 'bg-paper ring-1 ring-hairline dark:bg-paper-3' : o.danger ? 'bg-error' : 'bg-ink',
+                )}
+              />
+            )}
+            {Icon ? (
+              <Icon
+                className={cn(
+                  'relative size-4 transition-opacity duration-150 ease-out',
+                  o.iconClass,
+                  !active && 'opacity-70 group-hover:opacity-100',
+                )}
+              />
+            ) : (
+              <span className="relative">{o.label}</span>
+            )}
+          </button>
+        )
+        if (!Icon) return button
+        return (
+          <Tooltip key={o.value}>
+            <TooltipTrigger asChild>{button}</TooltipTrigger>
+            <TooltipContent side="bottom">{o.label}</TooltipContent>
+          </Tooltip>
+        )
+      })}
+    </div>
+  )
+}

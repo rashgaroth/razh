@@ -1,0 +1,141 @@
+# RAZH
+
+A local web app for managing Claude Code and Codex sessions on this Mac: browse and search every session across projects, resume or start one in any folder, drive it from a chat view with inline tool approvals, and see token and cost analytics.
+
+It runs on your own Claude Code and Codex logins and only listens on `127.0.0.1`. Away from the Mac, use Claude Code Remote Control from the Claude iOS app instead; this app is not meant to be exposed to a network.
+
+## Run it
+
+Requirements: Bun 1.3+, Claude Code installed and logged in (`claude`), Google Chrome or another current browser. Codex (`codex`, logged in) is optional; without it the Codex parts stay empty.
+
+```bash
+bun install
+
+# Development: API on :4317 with reload, Vite on :4318 proxying /api and /ws
+bun run dev            # open http://127.0.0.1:4318
+
+# Daily use: one process serving the built app
+bun run build
+bun run start          # open http://127.0.0.1:4317
+```
+
+Set `RAZH_PORT` to move the API port (the Vite dev port stays 4318).
+
+| Script | What it does |
+| --- | --- |
+| `bun run dev` | API with `--watch` plus the Vite dev server |
+| `bun run build` | Builds the frontend into `dist/` |
+| `bun run start` | Serves `dist/` and the API from one Bun process |
+| `bun run typecheck` | `tsc -b` across app, server and tests |
+| `bun test` | Server and formatter tests |
+| `bun run lint` | oxlint |
+
+## How it works
+
+```
+Browser (React 19, Vite build)
+   │  HTTP + one WebSocket
+Bun.serve  (server/)
+   ├─ sessions.ts   listSessions / getSessionMessages from the Agent SDK,
+   │                plus live-in-terminal detection from ~/.claude/sessions
+   ├─ runner.ts     one Agent SDK query() per open session; streams events,
+   │                holds tool approvals until you answer, interrupts
+   ├─ sessionContext.ts  background shells (status, output tail) and published
+   │                artifacts, scanned incrementally from the raw transcript
+   ├─ limits.ts     plan usage (5-hour, weekly) for both providers, Claude context sizes
+   ├─ images.ts     pasted images from transcripts, served by content hash
+   ├─ fs.ts         folder picker: autocomplete, listings, pinned and recent
+   │                folders, supported models
+   ├─ codex/        `codex app-server` over JSON-RPC: rpc.ts (client), threads.ts
+   │                (list, history, models), runner.ts (turns, approvals)
+   └─ usage/        incremental index of Claude and Codex transcript usage into
+                    SQLite, priced at API list rates (usage/pricing.ts)
+```
+
+### Codex
+
+- Codex runs through `codex app-server` (experimental JSON-RPC over stdio). One shared app-server process lists threads, reads history and lists models; each running thread gets its own process.
+- Codex holds an exclusive writer lock on a loaded thread, and only stopping its app-server releases it. A thread is therefore released 2 minutes after it goes idle, so `codex resume` works again. A thread open in the Codex TUI cannot be resumed here until it is closed there; the app says so.
+- Permission modes map to Codex policies: Ask = `untrusted` + `workspace-write`, Auto-edit = `on-request` + `workspace-write`, Plan = `on-request` + `read-only` plus Codex's plan collaboration mode, Bypass = `never` + `danger-full-access`. Codex only asks the user questions (`request_user_input`) in plan mode.
+- Codex costs are estimates at OpenAI API list prices (source and date in `usage/pricing.ts`) and are shown with `≈`. Models without a published price (for example `codex-auto-review`) show tokens only.
+
+- New sessions take a reasoning effort per model (the levels each CLI reports; Default leaves it to the model). Resumed sessions keep their own.
+- Questions an agent asks (Claude's `AskUserQuestion`, Codex's `request_user_input`) appear inline with their options and a free-text answer; Skip dismisses them.
+
+- Sessions are the same ones the CLI uses. A session started here can be resumed with `claude --resume <id>`, and the other way round.
+- A session that is still open in a terminal is shown read-only until you choose **Take over**, because two writers on one session drift apart.
+- Analytics read `~/.claude/projects/**/*.jsonl`. The first index of a few GB takes seconds; after that only appended bytes are read. Costs are what the work would cost on the API, not what a subscription bills.
+
+## Security model
+
+The server can drive agents that run shell commands, so an API request has to look like it came from this app in a browser:
+
+- binds to `127.0.0.1` only, never a routable address;
+- rejects any `Host` other than `127.0.0.1` / `localhost` on the app ports (DNS rebinding);
+- rejects foreign `Origin` headers on API and WebSocket requests;
+- requires an HttpOnly, `SameSite=Strict` token cookie, issued only to same-origin or top-level loads. The token lives in `~/.razh/token`, mode `0600`;
+- refuses to be framed (`X-Frame-Options: DENY`).
+
+### What this does and does not protect against
+
+It protects against **other websites**. A page you visit cannot read the app, call its API, or frame it: the `Origin` check, `SameSite=Strict` and the `Host` check all have to pass, and they cannot from another site.
+
+It does **not** protect against **other processes on the same machine**. Anything that can open a connection to the loopback port can ask for the page with a `Sec-Fetch-Site: none` header, be handed the token cookie, and then drive the API — which means starting a session that runs commands as your user. The token is a same-origin marker, not a local secret.
+
+So: run this on a machine you are the only user of. Do not run it on a shared or multi-user host, and do not forward or tunnel its port.
+
+The folder picker lists directory names only and never reads file contents. Media files are served only for an allowlist of image, audio, video and PDF extensions, judged after resolving symlinks, and SVGs are served with a `sandbox` CSP so they cannot run script on this origin.
+
+### Context panel
+
+The sessions view has a third column beside the chat. It stacks one box per kind of context, and a box with nothing to show is not drawn:
+
+- **Shell**: background commands the agent started (`Bash` with `run_in_background`), their status and live output, plus the foreground command it is waiting on. Claude only; output files are read only from `/tmp/claude-*/…/tasks/*.output` paths named in the session's own transcript.
+- **Artifacts**: claude.ai artifacts the session published, opening in a new tab. Read from the whole transcript, so artifacts from before a compaction still show.
+- **Thinking**: the latest non-empty thinking and the model that wrote it.
+- **Code changes**: every file edited, with line counts; a row opens its diffs.
+
+`GET /api/sessions/:id/context` returns the shells and artifacts; the rest comes from the session's messages. Sessions open in a terminal reload when their transcript changes (checked with the 10 s session poll).
+
+### Context window and plan usage
+
+- **Context window**: a ring in the chat header shows how full the session's context is. For Claude it is the latest main-chain reply's tokens (or the size after a compaction) against the model's window, which the SDK reports once per model. For Codex it is the last `token_count` event of the rollout against `model_context_window`.
+- **Plan usage**: rings at the foot of the rail show the 5-hour and weekly limits for Claude Code and Codex. Hover for the percentages and reset times.
+  - Claude's numbers come from the Agent SDK's `/usage` data. The SDK marks that call experimental, so if it changes, Claude's ring shows "usage unavailable" instead of breaking.
+  - Codex's numbers come from `account/rateLimits/read`.
+  - Neither spends tokens. `GET /api/limits` caches both for 90 s.
+
+## Data
+
+| Path | Contents |
+| --- | --- |
+| `~/.claude/projects` | Claude Code transcripts (read; appended to when you send) |
+| `~/.codex/sessions` | Codex rollouts (read through `codex app-server` and for usage) |
+| `~/.razh/usage.db` | Usage index; safe to delete, it is rebuilt from transcripts |
+| `~/.razh/pinned.json` | Pinned folders |
+| `~/.razh/token` | Local access token |
+
+## Project layout
+
+```
+server/                 Bun API, WebSocket and indexer
+src/app/                Shell, rail, command palette
+src/features/sessions/  Session list, chat view, composer, approvals;
+                        support/ holds the context panel (shells, artifacts,
+                        thinking, code changes)
+src/features/new-session/  Folder picker, model picker, permission modes
+src/features/analytics/ Usage page and per-session cost
+src/features/settings/  Settings
+src/components/         Shared components (Segmented) and shadcn/ui in ui/
+src/styles/globals.css  Design tokens and motion
+```
+
+Add shadcn components with `bunx --bun shadcn@latest add <name> -y -o < /dev/null` (the redirect keeps the CLI from waiting on a prompt). Components import `cn` from `@/lib/utils`.
+
+## Design
+
+Product context is in `PRODUCT.md`, the visual system in `DESIGN.md`. Rules that matter most when changing UI:
+
+- No native controls: no `<select>`, date or time inputs, checkboxes, `<details>`, `alert`/`confirm`, or `title` tooltips. Use the Radix-based components.
+- Monochrome ink on warm paper; state colors only for session status.
+- Every state change animates briefly (transform and opacity only), except keyboard-triggered actions such as the command palette, which are instant. Reduced motion is honored.

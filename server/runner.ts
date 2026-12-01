@@ -1,0 +1,491 @@
+import {
+  getSessionInfo,
+  query,
+  type PermissionMode,
+  type PermissionResult,
+  type PermissionUpdate,
+  type Query,
+  type SDKMessage,
+  type SDKUserMessage,
+  type SlashCommand,
+} from '@anthropic-ai/claude-agent-sdk'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { APP_DIR } from './guard'
+import { slimBlock, type Block } from './sessions'
+
+/**
+ * One live Agent SDK `query()` per session, fed by a push queue so the
+ * session stays open across turns. Events fan out to WebSocket subscribers
+ * through `publish(sessionId, event)`.
+ */
+
+export type RunStatus = 'running' | 'waiting' | 'idle' | 'error'
+
+/** A question the agent asks, answered by picking options or typing (Claude's AskUserQuestion, Codex's requestUserInput). */
+export type Question = {
+  id: string
+  header: string
+  question: string
+  options: { label: string; description: string }[]
+  multiSelect: boolean
+  /** Free-text answer allowed; always true when there are no options. */
+  allowOther: boolean
+  secret?: boolean
+}
+
+export type Approval = {
+  id: string
+  toolName: string
+  input: Record<string, unknown>
+  title?: string
+  description?: string
+  canAlways: boolean
+  /** Present when this is a question for the user rather than a permission request. */
+  questions?: Question[]
+}
+
+export type ServerEvent =
+  | {
+      type: 'status'
+      sessionId: string
+      status: RunStatus
+      error?: string
+      permissionMode?: PermissionMode
+      /** While in plan mode: the mode the session returns to once the plan is approved. */
+      afterPlan?: PermissionMode
+    }
+  | { type: 'message'; sessionId: string; message: { uuid: string; type: 'user' | 'assistant'; model?: string; content: Block[] } }
+  | { type: 'delta'; sessionId: string; text: string }
+  | { type: 'approval'; sessionId: string; approval: Approval }
+  | { type: 'approval-done'; sessionId: string; id: string }
+  | { type: 'turn-end'; sessionId: string; costUsd?: number; isError: boolean }
+
+export type Decision = {
+  id: string
+  decision: 'allow' | 'always' | 'deny'
+  message?: string
+  /** Question id → chosen labels or typed text. */
+  answers?: Record<string, string[]>
+}
+
+/** A file sent with a message: an image or a PDF, base64 without the data-URL prefix. */
+export type Attachment = { kind: 'image' | 'pdf'; name: string; mediaType: string; data: string }
+
+export type SendOptions = {
+  attachments?: Attachment[]
+  /** Switch the session to this mode before the message is delivered. */
+  permissionMode?: PermissionMode
+  newSession?: { cwd: string; model?: string; effort?: Effort; permissionMode: PermissionMode }
+}
+
+export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
+export type Effort = (typeof EFFORTS)[number]
+
+type Pending = Approval & { resolve: (r: PermissionResult) => void; suggestions?: PermissionUpdate[] }
+
+type Run = {
+  q: Query
+  push: (m: SDKUserMessage) => void
+  close: () => void
+  status: RunStatus
+  error?: string
+  mode: PermissionMode
+  /** Launched with `allowDangerouslySkipPermissions`; the CLI takes Bypass only then. */
+  canBypass: boolean
+  pending: Map<string, Pending>
+  idleTimer?: ReturnType<typeof setTimeout>
+}
+
+/** Tells the agent how to put media in front of the user here; paths are what the app detects. */
+const VIEWER_HINT =
+  'This session is viewed in a web app that previews local images, videos, audio and PDFs inline. When you create a media file or want the user to look at one, write its absolute path in your reply.'
+
+// ponytail: idle runs are closed after 20 minutes to free the claude process;
+// make it a setting if long-idle sessions turn out to matter.
+const IDLE_MS = 20 * 60_000
+
+const PERMISSION_MODES: readonly string[] = ['default', 'acceptEdits', 'plan', 'bypassPermissions', 'dontAsk', 'auto']
+
+/** Session modes as saved on disk; anything unreadable or unknown is dropped. */
+function loadModes(file: string): { modes: Map<string, PermissionMode>; afterPlan: Map<string, PermissionMode> } {
+  const read = (v: unknown) =>
+    new Map(
+      Object.entries(v && typeof v === 'object' ? v : {}).filter((e): e is [string, PermissionMode] => PERMISSION_MODES.includes(e[1] as string)),
+    )
+  try {
+    const v = JSON.parse(readFileSync(file, 'utf8'))
+    return { modes: read(v?.modes), afterPlan: read(v?.afterPlan) }
+  } catch {
+    return { modes: new Map(), afterPlan: new Map() }
+  }
+}
+
+/** Tools that change files; plan mode keeps asking for these even on the way back to Bypass. */
+const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
+
+export function pushQueue<T>() {
+  const items: T[] = []
+  let wake: (() => void) | undefined
+  let closed = false
+  return {
+    push(item: T) {
+      items.push(item)
+      wake?.()
+    },
+    close() {
+      closed = true
+      wake?.()
+    },
+    async *[Symbol.asyncIterator]() {
+      while (true) {
+        while (items.length) yield items.shift()!
+        if (closed) return
+        await new Promise<void>((r) => (wake = r))
+        wake = undefined
+      }
+    },
+  }
+}
+
+/** Attachments first, then the text, the order the CLI uses for pasted images. */
+export function userMessage(text: string, attachments: Attachment[] = []): SDKUserMessage {
+  const blocks = attachments.map((a) =>
+    a.kind === 'pdf'
+      ? { type: 'document' as const, title: a.name, source: { type: 'base64' as const, media_type: 'application/pdf' as const, data: a.data } }
+      : { type: 'image' as const, source: { type: 'base64' as const, media_type: a.mediaType as 'image/png', data: a.data } },
+  )
+  return {
+    type: 'user',
+    message: { role: 'user', content: blocks.length ? [...blocks, ...(text ? [{ type: 'text' as const, text }] : [])] : text },
+    parent_tool_use_id: null,
+    origin: { kind: 'human' },
+  }
+}
+
+function claudeQuestions(input: Record<string, unknown>): Question[] {
+  const list = Array.isArray(input.questions) ? (input.questions as any[]) : []
+  return list.map((q) => ({
+    id: String(q.question),
+    header: String(q.header ?? ''),
+    question: String(q.question),
+    options: (Array.isArray(q.options) ? q.options : []).map((o: any) => ({ label: String(o.label), description: String(o.description ?? '') })),
+    multiSelect: !!q.multiSelect,
+    // The CLI always offers "Other"; so does this app.
+    allowOther: true,
+  }))
+}
+
+export function createRunner(publish: (sessionId: string, event: ServerEvent) => void, modesFile = join(APP_DIR, 'modes.json')) {
+  const runs = new Map<string, Run>()
+  /**
+   * `modes`: last mode per session, kept across runs and server restarts, so a
+   * session comes back in the mode it was left in. `afterPlan`: the mode to
+   * return to when plan mode ends. The CLI has one mode at a time, so plan
+   * replaces Bypass; approving the plan puts this one back.
+   */
+  const { modes, afterPlan } = loadModes(modesFile)
+  // ponytail: one entry per session ever switched, never pruned; drop ids that no longer exist if this file grows.
+  const saveModes = () => {
+    try {
+      writeFileSync(modesFile, JSON.stringify({ modes: Object.fromEntries(modes), afterPlan: Object.fromEntries(afterPlan) }), { mode: 0o600 })
+    } catch (err) {
+      console.error('Could not save session modes:', err)
+    }
+  }
+
+  function noteMode(sessionId: string, prev: PermissionMode | undefined, next: PermissionMode) {
+    if (next === 'plan') {
+      if (prev && prev !== 'plan' && !afterPlan.has(sessionId)) afterPlan.set(sessionId, prev)
+    } else afterPlan.delete(sessionId)
+    modes.set(sessionId, next)
+    saveModes()
+  }
+  const modeFields = (sessionId: string, mode: PermissionMode) => ({
+    permissionMode: mode,
+    afterPlan: mode === 'plan' ? afterPlan.get(sessionId) : undefined,
+  })
+
+  function setStatus(sessionId: string, run: Run, status: RunStatus, error?: string) {
+    run.status = status
+    run.error = error
+    publish(sessionId, { type: 'status', sessionId, status, error, ...modeFields(sessionId, run.mode) })
+    clearTimeout(run.idleTimer)
+    if (status === 'idle') run.idleTimer = setTimeout(() => stop(sessionId), IDLE_MS)
+  }
+
+  function forward(sessionId: string, run: Run, msg: SDKMessage) {
+    // Subagent traffic stays out of the main transcript view.
+    if ('parent_tool_use_id' in msg && msg.parent_tool_use_id) return
+
+    // The CLI reports its mode at start and whenever it changes (e.g. leaving plan mode after approval).
+    if (msg.type === 'system' && (msg.subtype === 'init' || msg.subtype === 'status') && msg.permissionMode && msg.permissionMode !== run.mode) {
+      noteMode(sessionId, run.mode, msg.permissionMode)
+      run.mode = msg.permissionMode
+      publish(sessionId, { type: 'status', sessionId, status: run.status, error: run.error, ...modeFields(sessionId, run.mode) })
+      return
+    }
+
+    if (msg.type === 'stream_event') {
+      const e = msg.event
+      if (e.type === 'content_block_delta' && e.delta.type === 'text_delta') {
+        publish(sessionId, { type: 'delta', sessionId, text: e.delta.text })
+      }
+      return
+    }
+    if (msg.type === 'assistant' || msg.type === 'user') {
+      const raw = msg.message.content
+      const content = (typeof raw === 'string' ? [{ type: 'text', text: raw }] : (raw as unknown as Block[])).map(slimBlock)
+      publish(sessionId, {
+        type: 'message',
+        sessionId,
+        message: {
+          uuid: msg.uuid ?? crypto.randomUUID(),
+          type: msg.type,
+          model: msg.type === 'assistant' ? msg.message.model : undefined,
+          content,
+        },
+      })
+      return
+    }
+    if (msg.type === 'result') {
+      publish(sessionId, {
+        type: 'turn-end',
+        sessionId,
+        costUsd: msg.total_cost_usd,
+        isError: msg.is_error,
+      })
+      setStatus(sessionId, run, 'idle')
+    }
+  }
+
+  async function start(opts: { sessionId: string; resume: boolean; cwd: string; model?: string; effort?: Effort; permissionMode: PermissionMode }) {
+    const input = pushQueue<SDKUserMessage>()
+    const pending = new Map<string, Pending>()
+    const { sessionId } = opts
+    noteMode(sessionId, modes.get(sessionId), opts.permissionMode)
+    // Launched with the flag when Bypass is the mode now or the one plan mode returns to.
+    const canBypass = opts.permissionMode === 'bypassPermissions' || afterPlan.get(sessionId) === 'bypassPermissions'
+
+    const q = query({
+      prompt: input,
+      options: {
+        cwd: opts.cwd,
+        model: opts.model,
+        effort: opts.effort,
+        permissionMode: opts.permissionMode,
+        allowDangerouslySkipPermissions: canBypass,
+        systemPrompt: { type: 'preset', preset: 'claude_code', append: VIEWER_HINT },
+        includePartialMessages: true,
+        ...(opts.resume ? { resume: sessionId } : { sessionId }),
+        canUseTool: (toolName, toolInput, { signal, suggestions, title, description }) => {
+          const ask = toolName === 'AskUserQuestion'
+          // Plan mode asks for every tool. Planning on the way back to Bypass keeps Bypass's promise for everything but
+          // edits (plan mode changes nothing), the plan approval and questions, which still come to the user.
+          if (
+            run.mode === 'plan' &&
+            afterPlan.get(sessionId) === 'bypassPermissions' &&
+            !ask &&
+            toolName !== 'ExitPlanMode' &&
+            !EDIT_TOOLS.has(toolName)
+          ) {
+            return Promise.resolve({ behavior: 'allow', updatedInput: toolInput })
+          }
+          return new Promise<PermissionResult>((resolve) => {
+            const approval: Approval = {
+              id: crypto.randomUUID(),
+              toolName,
+              input: toolInput,
+              title: ask ? 'Claude has a question' : title,
+              description: ask ? undefined : description,
+              canAlways: !ask && !!suggestions?.length,
+              questions: ask ? claudeQuestions(toolInput) : undefined,
+            }
+            pending.set(approval.id, { ...approval, resolve, suggestions })
+            setStatus(sessionId, run, 'waiting')
+            publish(sessionId, { type: 'approval', sessionId, approval })
+            signal.addEventListener('abort', () => {
+              if (!pending.delete(approval.id)) return
+              publish(sessionId, { type: 'approval-done', sessionId, id: approval.id })
+              resolve({ behavior: 'deny', message: 'Aborted' })
+            })
+          })
+        },
+      },
+    })
+
+    const run: Run = {
+      q,
+      push: input.push,
+      close: input.close,
+      status: 'running',
+      mode: opts.permissionMode,
+      canBypass,
+      pending,
+    }
+    runs.set(sessionId, run)
+
+    ;(async () => {
+      try {
+        for await (const msg of q) forward(sessionId, run, msg)
+        // A run stopped on purpose (or replaced by a restart) has nothing more to report.
+        if (runs.get(sessionId) !== run) return
+        runs.delete(sessionId)
+        setStatus(sessionId, run, 'idle')
+      } catch (err) {
+        if (runs.get(sessionId) !== run) return
+        runs.delete(sessionId)
+        setStatus(sessionId, run, 'error', err instanceof Error ? err.message : String(err))
+      }
+    })()
+
+    return run
+  }
+
+  async function ensureRun(sessionId: string, newSession?: SendOptions['newSession']) {
+    const run = runs.get(sessionId)
+    if (run) return run
+    const mode = modes.get(sessionId)
+    if (newSession) return start({ sessionId, resume: false, ...newSession, permissionMode: mode ?? newSession.permissionMode })
+    const info = await getSessionInfo(sessionId)
+    if (!info?.cwd) throw new Error('Session not found.')
+    return start({ sessionId, resume: true, cwd: info.cwd, permissionMode: mode ?? 'default' })
+  }
+
+  async function applyMode(sessionId: string, run: Run, mode: PermissionMode) {
+    if (run.mode === mode) return
+    await run.q.setPermissionMode(mode)
+    noteMode(sessionId, run.mode, mode)
+    run.mode = mode
+  }
+
+  async function send(sessionId: string, text: string, opts: SendOptions = {}) {
+    const run = await ensureRun(sessionId, opts.newSession)
+    if (opts.permissionMode) await applyMode(sessionId, run, opts.permissionMode)
+    setStatus(sessionId, run, 'running')
+    run.push(userMessage(text, opts.attachments))
+  }
+
+  /**
+   * Changes the mode without sending anything (a bare `/plan`). With
+   * `afterPlan`, plan mode stays on and `mode` becomes the one it returns to.
+   */
+  async function setMode(sessionId: string, mode: PermissionMode, opts: { afterPlan?: boolean } = {}) {
+    const run = runs.get(sessionId)
+    const current = run?.mode ?? modes.get(sessionId) ?? 'default'
+    // The CLI takes Bypass only when launched with it: a run without the flag ends, and the next message resumes in the right mode.
+    const restart = mode === 'bypassPermissions' && run && !run.canBypass
+    if (restart && (run.status === 'running' || run.status === 'waiting')) throw new Error('Bypass can be turned on once this turn ends.')
+
+    if (opts.afterPlan) {
+      if (current !== 'plan' || mode === 'plan') return
+      afterPlan.set(sessionId, mode)
+      saveModes()
+      if (restart) stop(sessionId)
+      const live = runs.get(sessionId)
+      publish(sessionId, { type: 'status', sessionId, status: live?.status ?? 'idle', error: live?.error, ...modeFields(sessionId, 'plan') })
+      return
+    }
+    if (!run || restart) {
+      if (restart) stop(sessionId)
+      // Takes effect when the next run starts.
+      noteMode(sessionId, current, mode)
+      if (restart) publish(sessionId, { type: 'status', sessionId, status: 'idle', ...modeFields(sessionId, mode) })
+      return
+    }
+    await applyMode(sessionId, run, mode)
+    publish(sessionId, { type: 'status', sessionId, status: run.status, error: run.error, ...modeFields(sessionId, run.mode) })
+  }
+
+  /** Commands and skills of a live run; undefined when the session has no run. */
+  function commands(sessionId: string): Promise<SlashCommand[]> | undefined {
+    return runs.get(sessionId)?.q.supportedCommands()
+  }
+
+  function decide(sessionId: string, d: Decision) {
+    const run = runs.get(sessionId)
+    const p = run?.pending.get(d.id)
+    if (!run || !p) return
+    run.pending.delete(d.id)
+    if (p.questions) {
+      // AskUserQuestion takes answers keyed by question text; several picks are comma-joined like the CLI does.
+      p.resolve(
+        d.decision === 'deny'
+          ? { behavior: 'deny', message: 'The user dismissed the question without answering.' }
+          : {
+              behavior: 'allow',
+              updatedInput: { ...p.input, answers: Object.fromEntries(p.questions.map((q) => [q.question, (d.answers?.[q.id] ?? []).join(', ')])) },
+            },
+      )
+    } else {
+      // Approving a plan returns the session to the mode it had before plan mode (Bypass included), not the CLI's default.
+      const back = p.toolName === 'ExitPlanMode' ? afterPlan.get(sessionId) : undefined
+      const usable = back && (back !== 'bypassPermissions' || run.canBypass) ? back : undefined
+      p.resolve(
+        d.decision === 'deny'
+          ? { behavior: 'deny', message: d.message?.trim() || 'The user denied this action.' }
+          : {
+              behavior: 'allow',
+              updatedInput: p.input,
+              updatedPermissions: usable
+                ? [{ type: 'setMode', mode: usable, destination: 'session' }]
+                : d.decision === 'always'
+                  ? p.suggestions
+                  : undefined,
+            },
+      )
+    }
+    publish(sessionId, { type: 'approval-done', sessionId, id: d.id })
+    if (run.pending.size === 0) setStatus(sessionId, run, 'running')
+  }
+
+  async function interrupt(sessionId: string) {
+    await runs.get(sessionId)?.q.interrupt()
+  }
+
+  function stop(sessionId: string) {
+    const run = runs.get(sessionId)
+    if (!run) return
+    // Its idle timer would otherwise stop whatever run takes this id next.
+    clearTimeout(run.idleTimer)
+    run.close()
+    run.q.close()
+    runs.delete(sessionId)
+  }
+
+  /** Current state for a client that just subscribed (e.g. after a reload). */
+  function snapshot(sessionId: string): ServerEvent[] {
+    const run = runs.get(sessionId)
+    if (!run) {
+      // A mode picked while no run exists still shows after a reload.
+      const mode = modes.get(sessionId)
+      return mode ? [{ type: 'status', sessionId, status: 'idle', ...modeFields(sessionId, mode) }] : []
+    }
+    return [
+      { type: 'status', sessionId, status: run.status, error: run.error, ...modeFields(sessionId, run.mode) },
+      ...[...run.pending.values()].map(({ resolve: _r, suggestions: _s, ...approval }) => ({
+        type: 'approval' as const,
+        sessionId,
+        approval,
+      })),
+    ]
+  }
+
+  function statuses() {
+    return Object.fromEntries([...runs].map(([id, r]) => [id, r.status]))
+  }
+
+  /** What the session list marks per run: a question waiting on the user, and plan mode. */
+  function flags() {
+    return Object.fromEntries(
+      [...runs].map(([id, r]) => [id, { asking: [...r.pending.values()].some((p) => !!p.questions), plan: r.mode === 'plan' }]),
+    )
+  }
+
+  /** The live run's query, for reading or managing its MCP servers from the MCP & Skills page. */
+  function liveQuery(sessionId: string) {
+    return runs.get(sessionId)?.q
+  }
+
+  return { send, setMode, commands, decide, interrupt, stop, snapshot, statuses, flags, liveQuery }
+}
