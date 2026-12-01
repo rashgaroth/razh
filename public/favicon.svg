@@ -1,15 +1,24 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="RAZH">
   <title>RAZH</title>
   <style>@media (prefers-color-scheme: dark) { .razh-ink { fill: oklch(0.955 0.004 70) } }</style>
-  <!-- The trail is cut at the counter's right edge, so its roots stay hidden under the bowl. -->
-  <clipPath id="razh-trail"><rect x="38.4" y="0" width="25.6" height="64"/></clipPath>
+  <!-- The trail shows only outside the silhouette, so no colour leaks through the seam. -->
+  <mask id="razh-outside">
+    <rect width="64" height="64" fill="#fff"/>
+    <path d="M13 9H34.6C43.4 9 49.2 13.5 49.2 20.6C49.2 26.9 44.9 31 38.2 31.6L51.4 53H45.4L29.4 33.2H21.5V53H13Z" fill="#000"/>
+  </mask>
+  <!-- Panel seam: knock a band out along the contour, then restore the outer rim. -->
+  <mask id="razh-seam">
+    <rect width="64" height="64" fill="#fff"/>
+    <path d="M13 9H34.6C43.4 9 49.2 13.5 49.2 20.6C49.2 26.9 44.9 31 38.2 31.6L51.4 53H45.4L29.4 33.2H21.5V53H13ZM21.5 17V23.4H32.6C36.4 23.4 38.6 22.2 38.6 20.2C38.6 18.2 36.4 17 32.6 17Z" fill="none" stroke="#000" stroke-width="7.1000000000000005"/>
+    <path d="M13 9H34.6C43.4 9 49.2 13.5 49.2 20.6C49.2 26.9 44.9 31 38.2 31.6L51.4 53H45.4L29.4 33.2H21.5V53H13ZM21.5 17V23.4H32.6C36.4 23.4 38.6 22.2 38.6 20.2C38.6 18.2 36.4 17 32.6 17Z" fill="none" stroke="#fff" stroke-width="5.4"/>
+  </mask>
   <g transform="translate(32 33) skewX(-8) translate(-32 -32)">
-    <g clip-path="url(#razh-trail)">
-      <path d="M35.59 16.29L62.64 8.90L34.95 13.36Z" fill="oklch(0.62 0.2 27)"/>
-      <path d="M36.03 18.35L60.39 11.74L35.48 15.81Z" fill="oklch(0.54 0.22 302)"/>
-      <path d="M36.48 20.40L58.14 14.58L36.01 18.25Z" fill="oklch(0.82 0.16 92)"/>
-      <path d="M36.92 22.45L55.89 17.42L36.54 20.69Z" fill="oklch(0.66 0.17 152)"/>
+    <g mask="url(#razh-outside)">
+      <path d="M34.64 16.79L70.63 8.11L34.07 13.94Z" fill="oklch(0.62 0.2 27)"/>
+      <path d="M35.02 18.70L67.73 10.93L34.55 16.34Z" fill="oklch(0.54 0.22 302)"/>
+      <path d="M35.40 20.61L64.83 13.76L35.03 18.75Z" fill="oklch(0.82 0.16 92)"/>
+      <path d="M35.79 22.57L61.93 16.58L35.50 21.10Z" fill="oklch(0.66 0.17 152)"/>
     </g>
-    <path class="razh-ink" fill="oklch(0.2 0.006 70)" fill-rule="evenodd" d="M13 9H34.2C43 9 48.7 13.5 48.7 20.6C48.7 26.6 44.7 30.7 38.4 31.4L49.3 53H43.1L29.6 33.2H21.5V53H13ZM21.5 17V23.4H32.8C36.3 23.4 38.4 22.2 38.4 20.2C38.4 18.2 36.3 17 32.8 17Z"/>
+    <path class="razh-ink" fill="oklch(0.2 0.006 70)" fill-rule="evenodd" d="M13 9H34.6C43.4 9 49.2 13.5 49.2 20.6C49.2 26.9 44.9 31 38.2 31.6L51.4 53H45.4L29.4 33.2H21.5V53H13ZM21.5 17V23.4H32.6C36.4 23.4 38.6 22.2 38.6 20.2C38.6 18.2 36.4 17 32.6 17Z" mask="url(#razh-seam)"/>
   </g>
 </svg>
