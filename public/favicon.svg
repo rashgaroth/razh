@@ -1,15 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="RAZH">
   <title>RAZH</title>
-  <style>@media (prefers-color-scheme: dark) { .ink { stroke: oklch(0.955 0.004 70) } }</style>
-  <!-- The beam starts at the bowl's lower edge, so no colour reaches the counter. -->
-  <clipPath id="belowBowl"><rect x="0" y="23.6" width="64" height="40.4"/></clipPath>
-  <g transform="translate(0.96 -0.36) scale(1.02)">
-    <g clip-path="url(#belowBowl)" stroke-width="2.5" stroke-linecap="butt">
-      <line x1="24.86" y1="19.61" x2="54.94" y2="57.67" stroke="oklch(0.6 0.19 27)"/>
-      <line x1="22.90" y1="21.16" x2="52.98" y2="59.22" stroke="oklch(0.52 0.21 302)"/>
-      <line x1="20.94" y1="22.71" x2="51.02" y2="60.78" stroke="oklch(0.8 0.16 92)"/>
-      <line x1="18.98" y1="24.26" x2="49.06" y2="62.33" stroke="oklch(0.65 0.16 152)"/>
+  <style>@media (prefers-color-scheme: dark) { .razh-ink { fill: oklch(0.955 0.004 70) } }</style>
+  <!-- The trail is cut at the counter's right edge, so its roots stay hidden under the bowl. -->
+  <clipPath id="razh-trail"><rect x="38.4" y="0" width="25.6" height="64"/></clipPath>
+  <g transform="translate(32 33) skewX(-8) translate(-32 -32)">
+    <g clip-path="url(#razh-trail)">
+      <path d="M35.59 16.29L62.64 8.90L34.95 13.36Z" fill="oklch(0.62 0.2 27)"/>
+      <path d="M36.03 18.35L60.39 11.74L35.48 15.81Z" fill="oklch(0.54 0.22 302)"/>
+      <path d="M36.48 20.40L58.14 14.58L36.01 18.25Z" fill="oklch(0.82 0.16 92)"/>
+      <path d="M36.92 22.45L55.89 17.42L36.54 20.69Z" fill="oklch(0.66 0.17 152)"/>
     </g>
-    <path class="ink" d="M16.5 50V9.5h12a9 9 0 0 1 0 18h-12" fill="none" stroke="oklch(0.2 0.006 70)" stroke-width="9"/>
+    <path class="razh-ink" fill="oklch(0.2 0.006 70)" fill-rule="evenodd" d="M13 9H34.2C43 9 48.7 13.5 48.7 20.6C48.7 26.6 44.7 30.7 38.4 31.4L49.3 53H43.1L29.6 33.2H21.5V53H13ZM21.5 17V23.4H32.8C36.3 23.4 38.4 22.2 38.4 20.2C38.4 18.2 36.3 17 32.8 17Z"/>
   </g>
 </svg>
