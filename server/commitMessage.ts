@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { query } from '@anthropic-ai/claude-agent-sdk'
-import { git, selectedDiff } from './git'
+import { branchName, git, openRepo, remoteOf, selectedDiff } from './git'
 
 /**
  * Writes a commit message for the picked files, with Claude or Codex. Neither
@@ -111,5 +111,40 @@ async function withCodex(text: string) {
 
 export async function commitMessage(repo: string, paths: unknown, provider: 'claude' | 'codex') {
   const text = await prompt(repo, paths)
+  return parseMessage(provider === 'codex' ? await withCodex(text) : await withClaude(text))
+}
+
+/** A pull request title and body for what `head` (HEAD when unset) adds on top of `base`, from its commits and diff. */
+async function prPrompt(repo: string, rawBase: unknown, rawHead: unknown) {
+  await openRepo(repo)
+  const range = `${await remoteOf(repo)}/${await branchName(repo, rawBase)}`
+  const tip = rawHead ? `refs/heads/${await branchName(repo, rawHead)}` : 'HEAD'
+  const [commits, stat, patch] = await Promise.all([
+    git(['log', '--format=- %s%n%b', `${range}..${tip}`], repo),
+    git(['diff', '--no-color', '--no-ext-diff', '-M', '--stat', `${range}...${tip}`], repo),
+    git(['diff', '--no-color', '--no-ext-diff', '-M', `${range}...${tip}`], repo),
+  ])
+  if (!patch.trim()) throw new Error(`This branch has no commits on top of ${range}.`)
+  const cut = patch.length > MAX_PATCH ? `${patch.slice(0, MAX_PATCH)}\n[diff cut at ${MAX_PATCH} characters]` : patch
+  return [
+    'Write the GitHub pull request title and description for the branch below.',
+    'Reply with JSON only: {"summary": string, "description": string}.',
+    '- summary: the PR title, at most 72 characters, no trailing period. Follow the conventions of the commit subjects (prefixes, casing) when they have any.',
+    '- description: GitHub markdown. A short paragraph on why, then "- " bullets on what changed. No headings, no testing checklist unless the commits mention tests.',
+    'Professional English. No slang, no emoji, no persona, nothing about who or what wrote it. Do not run commands or read files: everything you need is here.',
+    '',
+    'Commits:',
+    commits.trim() || '(none)',
+    '',
+    'Files:',
+    stat.trim(),
+    '',
+    'Diff:',
+    cut,
+  ].join('\n')
+}
+
+export async function prMessage(repo: string, base: unknown, head: unknown, provider: 'claude' | 'codex') {
+  const text = await prPrompt(repo, base, head)
   return parseMessage(provider === 'codex' ? await withCodex(text) : await withClaude(text))
 }

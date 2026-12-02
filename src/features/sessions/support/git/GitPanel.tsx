@@ -6,6 +6,7 @@ import IconPush from '~icons/solar/cloud-upload-bold-duotone'
 import IconFolderGit from '~icons/solar/folder-git-bold-duotone'
 import IconChanges from '~icons/solar/git-diff-bold-duotone'
 import IconHistory from '~icons/solar/history-bold-duotone'
+import IconPulls from '~icons/solar/git-pull-request-bold-duotone'
 import IconActions from '~icons/solar/rocket-2-bold-duotone'
 import IconFetch from '~icons/solar/refresh-bold-duotone'
 import { Segmented } from '@/components/Segmented'
@@ -24,10 +25,11 @@ import { BranchPicker } from './BranchPicker'
 import { ChangesTab } from './ChangesTab'
 import { ActionsTab } from './ActionsTab'
 import { HistoryTab } from './HistoryTab'
+import { PullsTab } from './PullsTab'
 import { gitError, isActive, useGitAction, useRepo, useRuns, useStatus, type GitActionBody, type GitStatus, type Repo } from './model'
 
-type Tab = 'changes' | 'history' | 'actions'
-const TABS: Tab[] = ['changes', 'history', 'actions']
+type Tab = 'changes' | 'history' | 'pulls' | 'actions'
+const TABS: Tab[] = ['changes', 'history', 'pulls', 'actions']
 type Sync = 'fetch' | 'pull' | 'push'
 const TAB_KEY = 'razh:git-tab'
 
@@ -101,6 +103,7 @@ function Repository({ repo, repos, live, provider, onPick }: { repo: Repo; repos
           options={[
             { value: 'changes', label: 'Changes', icon: IconChanges, iconClass: 'text-diff-mod', badge: changes, badgeLabel: changes === 1 ? 'change' : 'changes' },
             { value: 'history', label: 'History', icon: IconHistory, iconClass: 'text-mode-edit' },
+            { value: 'pulls', label: 'Pull requests', icon: IconPulls, iconClass: 'text-archive' },
             { value: 'actions', label: 'Actions', icon: IconActions, iconClass: 'text-running', ...runDot },
           ]}
         />
@@ -109,6 +112,8 @@ function Repository({ repo, repos, live, provider, onPick }: { repo: Repo; repos
         <ChangesTab repo={repo.path} status={s} provider={provider} />
       ) : tab === 'history' ? (
         <HistoryTab repo={repo.path} status={s} />
+      ) : tab === 'pulls' ? (
+        <PullsTab repo={repo.path} status={s} provider={provider} />
       ) : (
         <ActionsTab repo={repo.path} status={s} live={live} />
       )}

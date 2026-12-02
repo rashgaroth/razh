@@ -14,7 +14,7 @@ const ID = /^\d{1,20}$/
 
 const RUN_FIELDS = 'databaseId,number,attempt,name,workflowName,displayTitle,status,conclusion,event,headBranch,headSha,createdAt,startedAt,updatedAt,url'
 
-async function gh(args: string[], cwd: string, timeout = READ_MS) {
+export async function gh(args: string[], cwd: string, timeout = READ_MS) {
   const bin = Bun.which('gh')
   if (!bin) throw new Error('GitHub CLI (gh) is not installed.')
   const env = { ...process.env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1', CLICOLOR: '0' }
@@ -31,7 +31,7 @@ export function parseGithubRemote(url: string) {
   return m ? `${m[1]}/${m[2]}` : null
 }
 
-async function ghRepo(repo: string) {
+export async function ghRepo(repo: string) {
   await openRepo(repo)
   const url = await git(['remote', 'get-url', 'origin'], repo).catch(() => '')
   const name = parseGithubRemote(url)

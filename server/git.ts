@@ -273,6 +273,14 @@ const upstreamOf = (repo: string) =>
     () => '',
   )
 
+/** The remote a first push goes to: `origin`, else the only one there is. */
+export async function remoteOf(repo: string) {
+  const remotes = (await git(['remote'], repo)).split('\n').filter(Boolean)
+  const remote = remotes.includes('origin') ? 'origin' : remotes[0]
+  if (!remote) throw new GitError('This repository has no remote to push to.')
+  return remote
+}
+
 export const ACTIONS = ['fetch', 'pull', 'push', 'commit', 'switch', 'branch'] as const
 export type GitAction = (typeof ACTIONS)[number]
 
@@ -290,10 +298,7 @@ export async function action(repo: string, body: Record<string, unknown>) {
     }
     case 'push': {
       if (await upstreamOf(repo)) return git(['push'], repo, w)
-      const remotes = (await git(['remote'], repo)).split('\n').filter(Boolean)
-      const remote = remotes.includes('origin') ? 'origin' : remotes[0]
-      if (!remote) throw new GitError('This repository has no remote to push to.')
-      return git(['push', '-u', remote, 'HEAD'], repo, w)
+      return git(['push', '-u', await remoteOf(repo), 'HEAD'], repo, w)
     }
     case 'commit': {
       // GitHub Desktop's model: the checked files, as they are on disk, become the commit.

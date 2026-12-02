@@ -18,8 +18,9 @@ import { codexWindow } from './codex/window'
 import { getImage, SAFE_TYPES } from './images'
 import { fileInfo, reveal, serveFile, trashMedia } from './files'
 import * as gitRepo from './git'
-import { commitMessage } from './commitMessage'
+import { commitMessage, prMessage } from './commitMessage'
 import { failedLog, run as actionRun, runAction, runs as actionRuns } from './actions'
+import { createPull, pulls } from './pulls'
 import { createCodexIndexer } from './usage/codexIndexer'
 import { createIndexer } from './usage/indexer'
 import { sessionUsage, usageReport } from './usage/report'
@@ -539,6 +540,17 @@ async function gitRoute(req: Request, url: URL) {
       if (typeof body?.repo !== 'string') return json({ error: 'Invalid request.' }, 400)
       await runAction(body.repo, body.id, body.action)
       return json({ ok: true })
+    }
+    if (req.method === 'GET' && url.pathname === '/api/git/pulls') return json(await pulls(repo, q('state'), q('page')))
+    if (req.method === 'POST' && url.pathname === '/api/git/pulls') {
+      const body = (await req.json().catch(() => null)) as Record<string, unknown> | null
+      if (!body || typeof body.repo !== 'string') return json({ error: 'Invalid request.' }, 400)
+      return json(await createPull(body.repo, body))
+    }
+    if (req.method === 'POST' && url.pathname === '/api/git/pulls/message') {
+      const body = (await req.json().catch(() => null)) as { repo?: unknown; base?: unknown; head?: unknown; provider?: unknown } | null
+      if (typeof body?.repo !== 'string' || !isProvider(body.provider)) return json({ error: 'Invalid request.' }, 400)
+      return json(await prMessage(body.repo, body.base, body.head, body.provider))
     }
     if (req.method === 'POST' && url.pathname === '/api/git/message') {
       const body = (await req.json().catch(() => null)) as { repo?: unknown; paths?: unknown; provider?: unknown } | null

@@ -41,6 +41,8 @@ export function mediaKind(path: string): MediaKind | undefined {
 
 /** `![alt](target)`: Markdown draws these itself, so they are not listed again. */
 const MD_IMAGE = /!\[[^\]]*\]\([^)]*\)/g
+/** A fenced block, closed or still streaming: code and data (SQL rows, JSON, logs) name files the reply does not point to. */
+const FENCE = /^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[ \t]*$|(?![\s\S]))/gm
 const MD_LINK = /\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g
 const CODE = /`([^`\n]+)`/g
 /** An absolute or home folder, ending in `/`: bare file names after it ("in `/tmp/x/`: `a.png`, `b.png`") live there. */
@@ -87,12 +89,12 @@ export function outputsIn(text: string, cwd?: string): Output[] {
   const hits: { at: number; raw: string }[] = []
   // Blanking keeps every offset, so hits from the three passes sort by where they appear.
   const blank = (s: string) => ' '.repeat(s.length)
-  const prose = text.replace(MD_IMAGE, blank)
+  const prose = text.replace(FENCE, blank).replace(MD_IMAGE, blank)
   // Code spans may hold paths with spaces; everything else is matched token by token.
   for (const m of prose.matchAll(CODE)) if (mediaKind(m[1].trim())) hits.push({ at: m.index, raw: m[1] })
   for (const m of prose.matchAll(MD_LINK)) hits.push({ at: m.index, raw: m[1] })
   for (const m of prose.replace(CODE, blank).matchAll(BARE)) hits.push({ at: m.index, raw: m[1] })
-  const dirs = [...text.matchAll(DIR)].map((m) => ({ at: m.index, dir: m[1] }))
+  const dirs = [...prose.matchAll(DIR)].map((m) => ({ at: m.index, dir: m[1] }))
   const found = new Map<string, Output>()
   for (const { at, raw } of hits.sort((a, b) => a.at - b.at)) {
     // A bare name follows the last folder named before it; with none, it sits in the session folder.

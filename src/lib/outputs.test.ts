@@ -35,6 +35,14 @@ test('skips Markdown images, non-media files, other schemes and repeats', () => 
   expect(paths('file:///Users/d/x.jpg')).toEqual(['image:/Users/d/x.jpg'])
 })
 
+test('skips fenced code blocks, closed or still streaming', () => {
+  const sql = "```sql\nINSERT INTO v (photos) VALUES (ARRAY['org/vendors/a1.jpg', '/tmp/in-code.png']);\n```"
+  expect(paths(`${sql}\nRun it once. Preview at /tmp/after.png`, '/repo')).toEqual(['image:/tmp/after.png'])
+  // A folder named inside a block does not claim the bare names after it.
+  expect(paths('```\ncd /tmp/code/\n```\nSee `c.png`', '/repo')).toEqual(['image:/repo/c.png'])
+  expect(paths('Before /tmp/a.gif\n~~~json\n{"src": "b/c.webp"', '/repo')).toEqual(['image:/tmp/a.gif'])
+})
+
 test('sessionOutputs: assistant text and Write calls, newest first, each once', () => {
   const messages: HistoryMessage[] = [
     { uuid: '1', type: 'user', content: [{ type: 'text', text: 'look at /tmp/mine.png' }] },

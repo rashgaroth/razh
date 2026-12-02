@@ -176,7 +176,7 @@ function Checkbox({ value, onChange, label }: { value: Check; onChange: (on: boo
   )
 }
 
-const WRITER_KEY = 'razh:commit-writer'
+export const WRITER_KEY = 'razh:commit-writer'
 
 function CommitForm({ repo, status, paths, count, provider }: { repo: string; status: GitStatus; paths: string[]; count: number; provider: Provider }) {
   const commit = useGitAction(repo)
@@ -265,7 +265,7 @@ function CommitForm({ repo, status, paths, count, provider }: { repo: string; st
  * Has Claude or Codex write the summary and description from what is count.
  * The mark turns while it writes; the chevron picks the other agent and writes at once.
  */
-function WriteButton({
+export function WriteButton({
   writer,
   busy,
   disabled,

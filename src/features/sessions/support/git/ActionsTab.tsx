@@ -101,7 +101,7 @@ export function ActionsTab({ repo, status, live }: { repo: string; status?: GitS
   )
 }
 
-function Problem({ message }: { message: string }) {
+export function Problem({ message }: { message: string }) {
   const auth = /auth|login|token|credentials|401|403/i.test(message)
   return (
     <div className="px-4 py-3">

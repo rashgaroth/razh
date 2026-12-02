@@ -208,3 +208,42 @@ export function useRunAction(repo: string) {
     },
   })
 }
+
+export type PullState = 'open' | 'merged' | 'closed'
+export type Pull = { number: number; title: string; body: string; state: PullState; draft: boolean; url: string; author: string; updatedAt: string }
+export type PullPage = { items: Pull[]; page: number; pages: number; base: string }
+
+/** One page of ten PRs in a state. Fetched on demand: GitHub search is rate limited, so it never polls. */
+export const usePulls = (repo: string, state: PullState, page: number) =>
+  useQuery({
+    queryKey: ['git', repo, 'pulls', state, page],
+    queryFn: () => api<PullPage>(`/api/git/pulls?${q({ repo, state, page: String(page) })}`),
+    retry: false,
+    staleTime: 30_000,
+    // Paging keeps the old page up while the next loads; a new state starts from skeletons.
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[3] === state ? prev : undefined),
+  })
+
+export type NewPull = { head: string; base: string; create: boolean; title: string; body: string }
+
+export function useCreatePull(repo: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (body: NewPull) =>
+      api<{ url: string }>('/api/git/pulls', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ repo, ...body }) }),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['git', repo] }),
+    // GitHub search indexes a new PR a few seconds late.
+    onSuccess: () => setTimeout(() => void qc.invalidateQueries({ queryKey: ['git', repo, 'pulls'] }), 5_000),
+  })
+}
+
+/** Claude or Codex writes a PR title and body from what `head` (HEAD when unset) adds on top of `base`. */
+export const usePullMessage = (repo: string) =>
+  useMutation({
+    mutationFn: ({ provider, base, head }: { provider: Provider; base: string; head?: string }) =>
+      api<{ summary: string; description: string }>('/api/git/pulls/message', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ repo, provider, base, head }),
+      }),
+  })
