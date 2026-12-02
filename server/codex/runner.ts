@@ -56,6 +56,24 @@ function turnOptions(run: ThreadRun) {
   return opts
 }
 
+/** What a started item means for the working indicator. */
+function codexPhase(item: any): { phase: 'thinking' | 'tool' | 'writing'; tool?: string } | undefined {
+  switch (item?.type) {
+    case 'reasoning':
+      return { phase: 'thinking' }
+    case 'agentMessage':
+      return { phase: 'writing' }
+    case 'commandExecution':
+      return { phase: 'tool', tool: 'Bash' }
+    case 'fileChange':
+      return { phase: 'tool', tool: 'Edit' }
+    case 'webSearch':
+      return { phase: 'tool', tool: 'WebSearch' }
+    case 'mcpToolCall':
+      return { phase: 'tool', tool: `mcp__${item.server}__${item.tool}` }
+  }
+}
+
 export function createCodexRunner(makeRpc: () => Rpc, publish: (sessionId: string, event: ServerEvent) => void) {
   const runs = new Map<string, ThreadRun>()
 
@@ -110,9 +128,12 @@ export function createCodexRunner(makeRpc: () => Rpc, publish: (sessionId: strin
         case 'item/agentMessage/delta':
           publish(threadId, { type: 'delta', sessionId: threadId, text: p.delta ?? '' })
           return
-        case 'item/started':
+        case 'item/started': {
           if (p.item?.id) run.started.set(p.item.id, p.item)
+          const phase = codexPhase(p.item)
+          if (phase) publish(threadId, { type: 'phase', sessionId: threadId, ...phase })
           return
+        }
         case 'item/fileChange/patchUpdated': {
           // The diff can arrive after item/started; keep it for the approval preview.
           const item = run.started.get(p.itemId)
@@ -123,6 +144,8 @@ export function createCodexRunner(makeRpc: () => Rpc, publish: (sessionId: strin
           run.started.delete(p.item?.id)
           // The user's own message is shown optimistically by the client.
           if (p.item?.type === 'userMessage') return
+          // A finished tool hands back to the model, which reasons about the result.
+          if (codexPhase(p.item)?.phase === 'tool') publish(threadId, { type: 'phase', sessionId: threadId, phase: 'thinking' })
           const message = toMessage(p.item)
           if (message) publish(threadId, { type: 'message', sessionId: threadId, message })
           return
@@ -254,7 +277,8 @@ export function createCodexRunner(makeRpc: () => Rpc, publish: (sessionId: strin
       }
     },
 
-    async send(threadId: string, text: string, attachments: Attachment[] = []) {
+    /** `pick` is the model and effort picked in the composer; it moves this turn and the ones after it. */
+    async send(threadId: string, text: string, attachments: Attachment[] = [], pick: { model?: string; effort?: string } = {}) {
       const run = await ensureLoaded(threadId)
       const input = [
         ...attachments.filter((a) => a.kind === 'image').map((a) => ({ type: 'image', url: `data:${a.mediaType};base64,${a.data}` })),
@@ -265,8 +289,18 @@ export function createCodexRunner(makeRpc: () => Rpc, publish: (sessionId: strin
         await run.rpc.request('turn/steer', { threadId, input, expectedTurnId: run.turnId })
         return
       }
+      // A steered turn keeps its settings; the pick rides on the next turn/start, since the composer sends it every time.
+      const changes: Record<string, unknown> = {}
+      if (pick.model && pick.model !== 'default' && pick.model !== run.model) {
+        run.model = pick.model
+        changes.model = pick.model
+      }
+      if (pick.effort !== undefined && (pick.effort || undefined) !== run.effort) {
+        run.effort = pick.effort || undefined
+        changes.effort = pick.effort || null
+      }
       setStatus(threadId, run, 'running')
-      const res: any = await run.rpc.request('turn/start', { threadId, input, ...turnOptions(run) })
+      const res: any = await run.rpc.request('turn/start', { threadId, input, ...turnOptions(run), ...changes })
       if (res?.turn?.id) run.turnId = res.turn.id
     },
 

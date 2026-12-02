@@ -4,6 +4,8 @@ import { parseModel } from './prefs'
 
 export type ModelInfo = {
   value: string
+  /** Claude: the full id an alias stands for, as transcripts record it. */
+  resolvedModel?: string
   displayName: string
   description: string
   supportedEffortLevels?: string[]

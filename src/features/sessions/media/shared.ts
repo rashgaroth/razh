@@ -13,15 +13,17 @@ export const SessionCwd = createContext<string | undefined>(undefined)
 
 export type FileInfo = { exists: boolean; size?: number; mtime?: number }
 
-/** Size and version of a local file; a remote URL is taken as there. */
+/** Size and version of a local file; a remote URL is taken as there. Shared by a row and the list that filters rows. */
+export const fileInfoQuery = (output: Output) => ({
+  queryKey: ['file-info', output.path],
+  queryFn: () => api<FileInfo>(`/api/files/info?path=${encodeURIComponent(output.path)}`),
+  enabled: !output.remote,
+  staleTime: 10_000,
+  retry: false,
+})
+
 export function useFileInfo(output: Output) {
-  return useQuery({
-    queryKey: ['file-info', output.path],
-    queryFn: () => api<FileInfo>(`/api/files/info?path=${encodeURIComponent(output.path)}`),
-    enabled: !output.remote,
-    staleTime: 10_000,
-    retry: false,
-  })
+  return useQuery(fileInfoQuery(output))
 }
 
 /** Where the browser loads the file; `mtime` makes each version its own cacheable URL. */

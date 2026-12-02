@@ -1,8 +1,9 @@
 import { existsSync } from 'node:fs'
-import { lstat, mkdir, readdir, readFile, rename, unlink } from 'node:fs/promises'
+import { lstat, readdir, readFile, unlink } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { query, type McpServerStatus, type Query } from '@anthropic-ai/claude-agent-sdk'
+import { moveToTrash } from './trash'
 
 /**
  * MCP servers and skills for the MCP & Skills page. Claude's servers come from
@@ -431,13 +432,6 @@ export function revealSkill(path: string) {
   return true
 }
 
-/** A free name in the Trash, the way Finder numbers duplicates. */
-function trashPath(trash: string, name: string) {
-  let p = join(trash, name)
-  for (let i = 2; existsSync(p); i++) p = join(trash, `${name} ${i}`)
-  return p
-}
-
 /**
  * Removes a listed user, project or Codex skill. A linked skill loses only its
  * link, so the folder it points to (and every agent sharing it) keeps it; a
@@ -452,16 +446,7 @@ export async function removeSkill(path: string, { home = HOME } = {}) {
   // Only ever a direct child of a skills folder.
   if (basename(dirname(dir)) !== 'skills') throw new Error('Not a skill folder.')
   if ((await lstat(dir)).isSymbolicLink()) await unlink(dir)
-  else {
-    const trash = join(home, '.Trash')
-    await mkdir(trash, { recursive: true })
-    try {
-      await rename(dir, trashPath(trash, basename(dir)))
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === 'EXDEV') throw new Error('This skill is on another disk; move it to the Trash in Finder.')
-      throw err
-    }
-  }
+  else await moveToTrash(dir, { home })
   known.delete(path)
 }
 

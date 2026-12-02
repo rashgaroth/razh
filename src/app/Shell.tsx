@@ -5,7 +5,7 @@ import { useDefaultLayout } from 'react-resizable-panels'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
 import { Analytics } from '@/features/analytics/Analytics'
 import { NewSession } from '@/features/new-session/NewSession'
-import { getPending } from '@/features/new-session/pending'
+import { getPending, pendingRow } from '@/features/new-session/pending'
 import { SessionList } from '@/features/sessions/SessionList'
 import { Settings } from '@/features/settings/Settings'
 import { Tools } from '@/features/tools/Tools'
@@ -41,16 +41,7 @@ export function Shell() {
   const layout = useDefaultLayout({ id: 'sessions-layout', storage: localStorage })
   const sessions = useQuery({ queryKey: ['sessions'], queryFn: () => api<SessionRow[]>('/api/sessions') })
   const pending = getPending(session)
-  const current: SessionRow | undefined =
-    sessions.data?.find((s) => s.sessionId === session) ??
-    (pending && {
-      sessionId: pending.sessionId,
-      provider: pending.provider,
-      summary: pending.prompt.slice(0, 80) || 'New session',
-      cwd: pending.cwd,
-      lastModified: pending.createdAt,
-      createdAt: pending.createdAt,
-    })
+  const current: SessionRow | undefined = sessions.data?.find((s) => s.sessionId === session) ?? (pending && pendingRow(pending))
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

@@ -1,0 +1,230 @@
+import { motion } from 'motion/react'
+import { useState } from 'react'
+import IconDown from '~icons/solar/alt-arrow-down-bold-duotone'
+import IconPull from '~icons/solar/cloud-download-bold-duotone'
+import IconPush from '~icons/solar/cloud-upload-bold-duotone'
+import IconFolderGit from '~icons/solar/folder-git-bold-duotone'
+import IconFetch from '~icons/solar/refresh-bold-duotone'
+import { Segmented } from '@/components/Segmented'
+import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { shortPath, timeAgo } from '@/lib/format'
+import type { Provider } from '@/lib/types'
+import { cn } from '@/lib/utils'
+import { BranchPicker } from './BranchPicker'
+import { ChangesTab } from './ChangesTab'
+import { HistoryTab } from './HistoryTab'
+import { gitError, useGitAction, useRepos, useStatus, type GitActionBody, type GitStatus, type Repo } from './model'
+
+type Tab = 'changes' | 'history'
+type Sync = 'fetch' | 'pull' | 'push'
+const TAB_KEY = 'razh:git-tab'
+const repoKey = (cwd: string) => `razh:git-repo:${cwd}`
+
+/**
+ * The Context panel's Git tab: the repo the session works in (or one of the
+ * repos inside its folder), its branch, one sync button that says what it
+ * will do, then Changes and History. Loaded on demand.
+ */
+export default function GitPanel({ cwd, live, provider }: { cwd?: string; live: boolean; provider: Provider }) {
+  const repos = useRepos(cwd)
+  const list = repos.data?.repos ?? []
+  const [picked, setPicked] = useState(() => (cwd ? localStorage.getItem(repoKey(cwd)) : null))
+  const repo = list.find((r) => r.path === picked) ?? list[0]
+
+  if (!cwd) return <Note>Open a session to see its repository.</Note>
+  if (repos.isPending) return <Note>Looking for repositories…</Note>
+  if (repos.isError) return <Note error>{gitError(repos.error)}</Note>
+  if (!repo) return <Note>No git repository in {shortPath(cwd)} or the folders right inside it.</Note>
+
+  return (
+    <Repository
+      key={repo.path}
+      repo={repo}
+      repos={list}
+      live={live}
+      provider={provider}
+      onPick={(r) => {
+        setPicked(r.path)
+        localStorage.setItem(repoKey(cwd), r.path)
+      }}
+    />
+  )
+}
+
+function Note({ children, error }: { children: React.ReactNode; error?: boolean }) {
+  return <p className={cn('px-4 py-5 text-xs', error ? 'text-error' : 'text-ink-3')}>{children}</p>
+}
+
+function Repository({ repo, repos, live, provider, onPick }: { repo: Repo; repos: Repo[]; live: boolean; provider: Provider; onPick: (r: Repo) => void }) {
+  const status = useStatus(repo.path, live)
+  const act = useGitAction(repo.path)
+  const [tab, setTab] = useState<Tab>(() => (localStorage.getItem(TAB_KEY) === 'history' ? 'history' : 'changes'))
+  const s = status.data
+  const changes = s?.files.length ?? 0
+  // Branch switches and syncs share one error line; a stage or commit reports in its own tab.
+  const running = act.isPending ? act.variables.action : undefined
+  const run = (b: GitActionBody) => act.mutate(b)
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="shrink-0 space-y-2 px-3 pt-3">
+        <RepoPicker repo={repo} repos={repos} onPick={onPick} />
+        <div className="flex gap-1.5">
+          <BranchPicker repo={repo.path} status={s} run={run} busy={act.isPending} />
+          <SyncButton status={s} running={running as Sync | undefined} busy={act.isPending} run={(a) => run({ action: a })} />
+        </div>
+        <p aria-live="polite" className={cn('min-h-4 px-1 text-2xs whitespace-pre-line', act.isError || status.isError ? 'text-error' : 'text-ink-3')}>
+          {act.isError ? gitError(act.error) : status.isError ? gitError(status.error) : s ? fetchedLine(s) : ''}
+        </p>
+        <Segmented
+          value={tab}
+          onChange={(v) => {
+            setTab(v)
+            localStorage.setItem(TAB_KEY, v)
+          }}
+          label="Git view"
+          className="flex w-full [&>button]:flex-1"
+          options={[
+            { value: 'changes', label: changes ? `Changes ${changes}` : 'Changes' },
+            { value: 'history', label: 'History' },
+          ]}
+        />
+      </div>
+      {tab === 'changes' ? <ChangesTab repo={repo.path} status={s} provider={provider} /> : <HistoryTab repo={repo.path} status={s} />}
+    </div>
+  )
+}
+
+function fetchedLine(s: GitStatus) {
+  if (s.remotes.length === 0) return 'No remote. Commits stay on this Mac.'
+  return s.lastFetched ? `Fetched ${timeAgo(s.lastFetched)}` : 'Never fetched'
+}
+
+function RepoPicker({ repo, repos, onPick }: { repo: Repo; repos: Repo[]; onPick: (r: Repo) => void }) {
+  const [open, setOpen] = useState(false)
+  const trigger = 'squircle flex h-8 w-full items-center gap-2 rounded-md bg-paper-2 px-2.5 text-left text-xs'
+  const face = (
+    <>
+      <IconFolderGit className="size-3.5 shrink-0 text-ink-3" />
+      <span className="min-w-0 flex-1 truncate font-medium">{repo.name}</span>
+    </>
+  )
+  // A session inside one repo has nothing to pick.
+  if (repos.length < 2) return <div className={trigger}>{face}</div>
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          aria-label={`Current repository ${repo.name}. Change`}
+          className={cn(trigger, 'pressable transition-colors duration-150 hover:bg-paper-3 data-[state=open]:bg-paper-3')}
+        >
+          {face}
+          <span className="shrink-0 text-2xs text-ink-3 tabular">{repos.length} repos</span>
+          <IconDown className="size-3 shrink-0 text-ink-3" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="squircle w-(--radix-popover-trigger-width) min-w-64 animate-none! rounded-lg border-hairline bg-paper p-1 shadow-none">
+        <Command className="bg-transparent">
+          <CommandInput placeholder="Repository" className="h-8 text-xs" />
+          <CommandList className="max-h-80">
+            <CommandEmpty className="py-4 text-center text-xs text-ink-3">No repository matches.</CommandEmpty>
+            {repos.map((r) => (
+              <CommandItem
+                key={r.path}
+                value={r.name}
+                onSelect={() => {
+                  onPick(r)
+                  setOpen(false)
+                }}
+                className={cn(
+                  'gap-2 rounded-md px-2 py-1.5 text-xs data-[selected=true]:bg-paper-2 data-[selected=true]:text-ink',
+                  r.path === repo.path && 'font-medium',
+                )}
+              >
+                <IconFolderGit className="size-3.5 text-ink-3" />
+                <span className="min-w-0 flex-1 truncate">{r.name}</span>
+                {r.path === repo.path && <span className="text-2xs text-ink-3">current</span>}
+              </CommandItem>
+            ))}
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+const ICON = { fetch: IconFetch, pull: IconPull, push: IconPush }
+
+/** What one press should do now, the way GitHub Desktop decides it. */
+function primary(s: GitStatus): { action: Sync; label: string; count?: string } {
+  const remote = s.upstream?.split('/')[0] ?? (s.remotes.includes('origin') ? 'origin' : s.remotes[0])
+  if (!s.upstream && !s.detached && !s.initial) return { action: 'push', label: 'Publish branch' }
+  if (s.behind > 0) return { action: 'pull', label: `Pull ${remote}`, count: `↓${s.behind}` }
+  if (s.ahead > 0) return { action: 'push', label: `Push ${remote}`, count: `↑${s.ahead}` }
+  return { action: 'fetch', label: `Fetch ${remote}` }
+}
+
+function SyncButton({ status, running, busy, run }: { status?: GitStatus; running?: Sync; busy: boolean; run: (a: Sync) => void }) {
+  const usable = !!status && status.remotes.length > 0
+  const p = usable ? primary(status) : { action: 'fetch' as const, label: status ? 'No remote' : 'Fetch' }
+  const shown = running && running in ICON ? running : p.action
+  const Icon = ICON[shown]
+  const spinning = !!running && running in ICON
+
+  return (
+    <div className="squircle flex h-8 shrink-0 overflow-hidden rounded-md bg-paper-2 text-xs">
+      <button
+        type="button"
+        disabled={!usable || busy}
+        onClick={() => run(p.action)}
+        className="pressable flex items-center gap-1.5 pr-2 pl-2.5 font-medium transition-colors duration-150 hover:bg-paper-3 disabled:opacity-60 disabled:hover:bg-transparent"
+      >
+        <motion.span
+          className="grid"
+          animate={spinning && shown === 'fetch' ? { rotate: 360 } : { rotate: 0 }}
+          transition={spinning && shown === 'fetch' ? { repeat: Infinity, duration: 0.8, ease: 'linear' } : { duration: 0 }}
+        >
+          <Icon className={cn('size-3.5 text-ink-3', spinning && shown !== 'fetch' && 'animate-pulse')} />
+        </motion.span>
+        <span className="max-w-32 truncate">{spinning ? `${{ fetch: 'Fetching', pull: 'Pulling', push: 'Pushing' }[shown]}…` : p.label}</span>
+        {!spinning && p.count && <span className="text-2xs text-ink-3 tabular">{p.count}</span>}
+      </button>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            disabled={!usable || busy}
+            aria-label="More sync actions"
+            className="pressable grid w-6 place-items-center border-l border-hairline text-ink-3 transition-colors duration-150 hover:bg-paper-3 hover:text-ink disabled:opacity-60 disabled:hover:bg-transparent data-[state=open]:bg-paper-3"
+          >
+            <IconDown className="size-3" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="end"
+          className="squircle min-w-44 rounded-lg border-hairline bg-paper p-1 shadow-none duration-150 ease-out data-[state=closed]:duration-100"
+        >
+          {(['fetch', 'pull', 'push'] as const).map((a) => {
+            const I = ICON[a]
+            return (
+              <DropdownMenuItem key={a} onSelect={() => run(a)} className="gap-2 rounded-md py-1.5 text-xs focus:bg-paper-2">
+                <I className="size-3.5 text-ink-3" />
+                <span className="flex-1">{{ fetch: 'Fetch', pull: 'Pull', push: status?.upstream ? 'Push' : 'Publish branch' }[a]}</span>
+                {a === 'pull' && !!status?.behind && <span className="text-2xs text-ink-3 tabular">↓{status.behind}</span>}
+                {a === 'push' && !!status?.ahead && <span className="text-2xs text-ink-3 tabular">↑{status.ahead}</span>}
+              </DropdownMenuItem>
+            )
+          })}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  )
+}

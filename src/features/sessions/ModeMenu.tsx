@@ -160,7 +160,9 @@ export function ModeMenu({
               <DropdownMenuLabel className="px-2 pt-1 pb-1.5 text-2xs font-medium text-ink-3">
                 {inPlan ? 'Plan mode is on. Once you approve the plan:' : planned ? 'This message plans first, then:' : 'Permissions'}
               </DropdownMenuLabel>
-              <DropdownMenuRadioGroup value={value} onValueChange={(v) => pick(v as Choice)}>
+              {/* Radix still calls onValueChange when a radio item's select is prevented, so Bypass is turned on
+                  only by the confirm item below, never by picking its row. */}
+              <DropdownMenuRadioGroup value={value} onValueChange={(v) => v !== 'bypassPermissions' && pick(v as Choice)}>
           {CHOICES.map((m) => {
             const look = LOOK[m.value]
             return (
@@ -168,7 +170,7 @@ export function ModeMenu({
               <Primitive.RadioItem
                 key={m.value}
                 value={m.value}
-                // Bypass is confirmed first; preventing the select keeps the menu open and the mode unchanged.
+                // Bypass is confirmed first; preventing the select keeps the menu open (the group ignores the value).
                 onSelect={m.value === 'bypassPermissions' && value !== 'bypassPermissions' ? (e) => (e.preventDefault(), setConfirming(true)) : undefined}
                 className={cn(
                   'flex cursor-default items-start gap-2.5 rounded-md px-2 py-1.5 outline-none select-none',

@@ -59,3 +59,13 @@ export function codeChanges(name: string, input: Record<string, unknown>): CodeC
   }
   return []
 }
+
+/** Every file in a git patch (`git diff`, `git show`). */
+export function patchChanges(patch: string): CodeChange[] {
+  if (!patch.trim()) return []
+  try {
+    return parsePatchFiles(patch).flatMap((p) => p.files.map((f) => counted(f.name, f, false)))
+  } catch {
+    return []
+  }
+}

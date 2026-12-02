@@ -6,6 +6,7 @@ import { ExternalLink } from '@/components/ExternalLink'
 import { toOutput } from '@/lib/outputs'
 import { cn } from '@/lib/utils'
 import { InlineMedia } from './media/InlineMedia'
+import { useMermaidConfig, useMermaidPlugin } from './mermaid'
 import { SessionCwd } from './media/shared'
 
 const plugins = { code }
@@ -122,10 +123,15 @@ export const Markdown = memo(function Markdown({
     () => [...(human ? humanRemarkPlugins : Object.values(defaultRemarkPlugins)), localMedia(cwd)],
     [human, cwd],
   )
+  // A ```mermaid block renders as a diagram; until Mermaid has loaded it shows as code.
+  const mermaid = useMermaidPlugin(text.includes('```mermaid'))
+  const mermaidConfig = useMermaidConfig()
+  const withMermaid = useMemo(() => (mermaid ? { ...plugins, mermaid } : plugins), [mermaid])
   return (
     <InlineImage value={inlineImage}>
       <Streamdown
-        plugins={plugins}
+        plugins={withMermaid}
+        mermaid={mermaidConfig}
         mode={streaming ? 'streaming' : 'static'}
         isAnimating={streaming}
         shikiTheme={['vitesse-light', 'vitesse-dark']}

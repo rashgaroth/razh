@@ -10,10 +10,12 @@ import IconActive from '~icons/solar/play-circle-bold-duotone'
 import IconAll from '~icons/solar/widget-bold-duotone'
 import IconClaude from '~icons/simple-icons/claude'
 import IconCodex from '~icons/simple-icons/openai'
+import { RazhMark } from '@/components/RazhMark'
 import { Segmented, type SegmentOption } from '@/components/Segmented'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { api } from '@/lib/api'
 import { projectName, timeAgo } from '@/lib/format'
+import { pendingRow, usePendingSessions } from '@/features/new-session/pending'
 import { PROVIDER_LABEL, type Provider, type SessionRow } from '@/lib/types'
 import { isUnread, markRead, markUnread, useSeen } from '@/lib/unread'
 import { cn } from '@/lib/utils'
@@ -21,9 +23,10 @@ import { listen, type RunStatus } from '@/lib/ws'
 import { ProviderIcon } from './ProviderIcon'
 import { GroupMenu, SessionMenu, type ManageAction } from './SessionMenu'
 
-type Filter = 'all' | Provider | 'active' | 'pinned'
+type Filter = 'all' | 'razh' | Provider | 'active' | 'pinned'
 const FILTERS: SegmentOption<Filter>[] = [
   { value: 'all', label: 'All sessions', icon: IconAll, iconClass: 'text-ink' },
+  { value: 'razh', label: 'RAZH sessions', icon: RazhMark, iconClass: 'text-ink' },
   { value: 'claude', label: 'Claude', icon: IconClaude, iconClass: 'size-3.5 text-claude' },
   { value: 'codex', label: 'Codex', icon: IconCodex, iconClass: 'size-3.5 text-codex' },
   { value: 'active', label: 'Active', icon: IconActive, iconClass: 'text-running' },
@@ -52,6 +55,7 @@ function keep(s: SessionRow, filter: Filter, pinned: Set<string>) {
   if (filter === 'all') return true
   if (filter === 'active') return isActive(s)
   if (filter === 'pinned') return pinned.has(s.sessionId)
+  if (filter === 'razh') return !!s.razh
   return s.provider === filter
 }
 /** Sessions shown per project before "Show more". */
@@ -179,16 +183,20 @@ export function SessionList({ selected, onSelect }: { selected?: string; onSelec
     [queryClient],
   )
 
+  const pendings = usePendingSessions()
   const groups = useMemo(() => {
     const byProject = new Map<string, SessionRow[]>()
-    for (const s of sessions.data ?? []) {
+    // Sessions opened here (New session, Clear) list at once, before their transcript is on disk and polled.
+    const listed = new Set(sessions.data?.map((s) => s.sessionId))
+    const fresh = sessions.data ? pendings.filter((p) => !listed.has(p.sessionId)).map(pendingRow) : []
+    for (const s of [...fresh, ...(sessions.data ?? [])]) {
       if (!matches(s, q) || !keep(s, filter, pinned) || !!s.archived !== archivedView) continue
       const key = s.cwd ?? 'Unknown'
       byProject.set(key, [...(byProject.get(key) ?? []), s])
     }
     // Projects ordered by their most recent session.
     return [...byProject.entries()].sort((a, b) => b[1][0].lastModified - a[1][0].lastModified)
-  }, [sessions.data, q, filter, pinned, archivedView])
+  }, [sessions.data, pendings, q, filter, pinned, archivedView])
 
   // Tooltips carry the counts the icon-only tabs cannot show.
   const activeCount = sessions.data?.filter(isActive).length ?? 0
@@ -317,7 +325,9 @@ export function SessionList({ selected, onSelect }: { selected?: string; onSelec
                     ? 'Nothing running. Sessions open here or in a terminal show up here.'
                     : filter === 'pinned'
                       ? 'No pinned sessions. Right-click a session to pin it.'
-                      : `No ${PROVIDER_LABEL[filter]} sessions yet.`}
+                      : filter === 'razh'
+                        ? 'Nothing run here yet. Sessions you start or resume in RAZH show up here.'
+                        : `No ${PROVIDER_LABEL[filter]} sessions yet.`}
           </p>
         )}
 

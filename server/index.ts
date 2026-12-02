@@ -8,13 +8,16 @@ import { createCodexRpc } from './codex/rpc'
 import { createCodexRunner, type Mode as CodexMode } from './codex/runner'
 import { createCodexThreads } from './codex/threads'
 import { createGuard } from './guard'
-import { createRunner, EFFORTS, type Attachment, type Effort, type ServerEvent } from './runner'
-import { isLiveElsewhere, listAllSessions, manageSession, readSessionMessages } from './sessions'
+import { createLedger } from './ledger'
+import { createRunner, EFFORTS, type Attachment, type Effort, type RunStatus, type ServerEvent } from './runner'
+import { endStray, isLiveElsewhere, listAllSessions, manageSession, readSessionMessages, resetSession, strays } from './sessions'
 import { createContextScanner } from './sessionContext'
 import { createLimits } from './limits'
 import { codexWindow } from './codex/window'
 import { getImage, SAFE_TYPES } from './images'
-import { fileInfo, reveal, serveFile } from './files'
+import { fileInfo, reveal, serveFile, trashMedia } from './files'
+import * as gitRepo from './git'
+import { commitMessage } from './commitMessage'
 import { createCodexIndexer } from './usage/codexIndexer'
 import { createIndexer } from './usage/indexer'
 import { sessionUsage, usageReport } from './usage/report'
@@ -44,6 +47,8 @@ type Provider = (typeof PROVIDERS)[number]
 const isProvider = (v: unknown): v is Provider => PROVIDERS.includes(v as Provider)
 /** Codex effort names come from model/list, so only their shape is checked. */
 const isCodexEffort = (v: unknown) => v === undefined || (typeof v === 'string' && /^[a-z]{1,16}$/.test(v))
+/** Aliases (`opus`, `opus[1m]`), full ids and Codex model names. */
+const MODEL_NAME = /^[\w.:[\]-]{1,100}$/
 const isClaudeEffort = (v: unknown) => v === undefined || EFFORTS.includes(v as Effort)
 const isAnswers = (v: unknown) =>
   v === undefined ||
@@ -96,7 +101,19 @@ const json = (data: unknown, status = 200) => Response.json(data, { status })
 
 const topic = (sessionId: string) => `s:${sessionId}`
 
+const driven = createLedger()
+/** Each running turn's start and current phase, so a view opened midway shows what is going on and for how long. */
+const turns = new Map<string, { since: number; phase: 'thinking' | 'tool' | 'writing'; tool?: string }>()
+
 function publish(sessionId: string, event: ServerEvent) {
+  // Every run here, Claude's or Codex's, reports a status first: that marks the session as RAZH's.
+  if (event.type === 'status') driven.add(sessionId)
+  if (event.type === 'status' && event.status === 'running' && !turns.has(sessionId)) turns.set(sessionId, { since: Date.now(), phase: 'thinking' })
+  if (event.type === 'status' && (event.status === 'idle' || event.status === 'error')) turns.delete(sessionId)
+  if (event.type === 'phase') {
+    const turn = turns.get(sessionId)
+    if (turn) Object.assign(turn, { phase: event.phase, tool: event.tool })
+  }
   const data = JSON.stringify(event)
   server.publish(topic(sessionId), data)
   // Status changes also go to everyone, so list badges stay current.
@@ -124,18 +141,39 @@ async function api(req: Request, url: URL): Promise<Response> {
   if (denied) return denied
 
   if (req.method === 'GET' && url.pathname === '/api/sessions') {
-    const statuses = { ...runner.statuses(), ...codex.statuses() }
+    const statuses: Record<string, RunStatus> = { ...runner.statuses(), ...codex.statuses() }
     const flags = { ...runner.flags(), ...codex.flags() }
-    const [claudeRows, codexRows] = await Promise.all([listAllSessions(), codexThreads.list()])
+    const [claudeRows, codexRows, stray] = await Promise.all([listAllSessions(), codexThreads.list(), reapStrays()])
+    // A stray still finishing its turn reads as running here, which it is.
+    for (const s of stray) if (s.busy && !statuses[s.sessionId]) statuses[s.sessionId] = 'running'
     const rows = [...claudeRows.map((s) => ({ ...s, provider: 'claude' as const })), ...codexRows]
     rows.sort((a, b) => b.lastModified - a.lastModified)
     return json(
       rows.map((s) => {
         const runStatus = statuses[s.sessionId]
+        const row = driven.has(s.sessionId) ? { ...s, razh: true } : s
         // Our own runs spawn a CLI process too; only foreign processes count as "live elsewhere".
-        return runStatus ? { ...s, livePid: undefined, runStatus, ...flags[s.sessionId] } : s
+        return runStatus ? { ...row, livePid: undefined, runStatus, ...flags[s.sessionId] } : row
       }),
     )
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/sessions/reset') {
+    const body = (await req.json().catch(() => null)) as { sessionId?: unknown } | null
+    const sessionId = body?.sessionId
+    if (typeof sessionId !== 'string' || !UUID.test(sessionId)) return json({ error: 'Invalid request.' }, 400)
+    // Never under a writer: a terminal's copy or a turn in progress would write the old conversation back.
+    if (await isLiveElsewhere(sessionId)) return json({ error: 'It is open in a terminal; close it there first.' }, 409)
+    const status = runner.statuses()[sessionId]
+    if (status === 'running' || status === 'waiting') return json({ error: 'Stop this turn first, then reset.' }, 409)
+    runner.stop(sessionId)
+    const stray = (await strays()).find((s) => s.sessionId === sessionId)
+    if (stray) await endStray(stray.pid)
+    try {
+      return json(await resetSession(sessionId))
+    } catch (err) {
+      return json({ error: err instanceof Error ? err.message : String(err) }, 404)
+    }
   }
 
   if (req.method === 'POST' && url.pathname === '/api/sessions/rename') {
@@ -166,6 +204,7 @@ async function api(req: Request, url: URL): Promise<Response> {
 
     // A session that is running here or open in a terminal is never touched: its CLI is still writing the transcript.
     const statuses: Record<string, string> = { ...runner.statuses(), ...codex.statuses() }
+    for (const s of await strays()) if (s.busy) statuses[s.sessionId] ??= 'running'
     const liveElsewhere = new Set((await listAllSessions()).filter((s) => s.livePid !== undefined).map((s) => s.sessionId))
     const done: string[] = []
     const skipped: { sessionId: string; reason: string }[] = []
@@ -288,11 +327,21 @@ async function api(req: Request, url: URL): Promise<Response> {
     const ok = typeof body?.path === 'string' && (await reveal(body.path))
     return ok ? json({ ok }) : json({ error: 'No media file at this path.' }, 404)
   }
+  if (req.method === 'POST' && url.pathname === '/api/files/trash') {
+    const body = (await req.json().catch(() => null)) as { path?: unknown } | null
+    if (typeof body?.path !== 'string') return json({ error: 'Invalid body.' }, 400)
+    try {
+      return (await trashMedia(body.path)) ? json({ ok: true }) : json({ error: 'No media file at this path.' }, 404)
+    } catch (err) {
+      return json({ error: err instanceof Error ? err.message : String(err) }, 400)
+    }
+  }
   if (req.method === 'GET' && url.pathname === '/api/fs/files') {
     const cwd = url.searchParams.get('cwd') ?? ''
     if (!cwd.startsWith('/') || !isDir(cwd)) return json({ error: 'No folder at this path.' }, 400)
     return json(await findFiles(cwd, (url.searchParams.get('q') ?? '').slice(0, 200)))
   }
+  if (url.pathname.startsWith('/api/git/')) return gitRoute(req, url)
   if (req.method === 'GET' && url.pathname === '/api/mcp') {
     const ctx = toolsContext(url.searchParams.get('cwd'), url.searchParams.get('sessionId'))
     if (!ctx) return json({ error: 'No folder at this path.' }, 400)
@@ -413,6 +462,39 @@ async function mcpList(cwd: string, live?: ReturnType<typeof runner.liveQuery>) 
   }
 }
 
+/** The Git tab: reads by query string, every change through one POST. Git's refusals come back as 400 with its words. */
+async function gitRoute(req: Request, url: URL) {
+  const q = (k: string) => url.searchParams.get(k)
+  const repo = q('repo') ?? ''
+  try {
+    if (req.method === 'GET' && url.pathname === '/api/git/repos') {
+      const cwd = q('cwd') ?? ''
+      if (!isAbsolute(cwd) || !isDir(cwd)) return json({ error: 'No folder at this path.' }, 400)
+      return json(await gitRepo.repos(cwd))
+    }
+    if (req.method === 'GET' && url.pathname === '/api/git/status') return json(await gitRepo.status(repo))
+    if (req.method === 'GET' && url.pathname === '/api/git/branches') return json(await gitRepo.branches(repo))
+    if (req.method === 'GET' && url.pathname === '/api/git/log') return json(await gitRepo.log(repo))
+    if (req.method === 'GET' && url.pathname === '/api/git/diff') {
+      return json(await gitRepo.diff(repo, { path: q('path'), old: q('old'), untracked: q('untracked') === '1', commit: q('commit') }))
+    }
+    if (req.method === 'POST' && url.pathname === '/api/git/message') {
+      const body = (await req.json().catch(() => null)) as { repo?: unknown; paths?: unknown; provider?: unknown } | null
+      if (typeof body?.repo !== 'string' || !isProvider(body.provider)) return json({ error: 'Invalid request.' }, 400)
+      return json(await commitMessage(body.repo, body.paths, body.provider))
+    }
+    if (req.method === 'POST' && url.pathname === '/api/git/action') {
+      const body = (await req.json().catch(() => null)) as Record<string, unknown> | null
+      if (!body || typeof body.repo !== 'string') return json({ error: 'Invalid request.' }, 400)
+      await gitRepo.action(body.repo, body)
+      return json({ ok: true })
+    }
+  } catch (err) {
+    return json({ error: err instanceof Error ? err.message : String(err) }, 400)
+  }
+  return json({ error: 'Not found' }, 404)
+}
+
 function isDir(path: string) {
   try {
     return statSync(path).isDirectory()
@@ -445,6 +527,8 @@ type ClientMessage = { provider?: Provider } & (
       text: string
       attachments?: unknown
       permissionMode?: PermissionMode
+      model?: unknown
+      effort?: unknown
       newSession?: { cwd: string; model?: string; effort?: Effort; permissionMode: PermissionMode }
     }
   | { type: 'decide'; sessionId: string; id: string; decision: 'allow' | 'always' | 'deny'; message?: string; answers?: Record<string, string[]> }
@@ -472,6 +556,10 @@ async function onClientMessage(ws: ServerWebSocket<unknown>, raw: string) {
       case 'subscribe':
         ws.subscribe(topic(sessionId))
         for (const e of active.snapshot(sessionId)) reply(ws, e)
+        {
+          const turn = turns.get(sessionId)
+          if (turn) reply(ws, { type: 'phase', sessionId, ...turn })
+        }
         return
       case 'unsubscribe':
         ws.unsubscribe(topic(sessionId))
@@ -492,6 +580,11 @@ async function onClientMessage(ws: ServerWebSocket<unknown>, raw: string) {
         if (!attachments) throw new Error('Attachments are too large or not an image or PDF.')
         if (typeof msg.text !== 'string' || msg.text.length > MAX_PROMPT || (!msg.text.trim() && !attachments.length)) return
         if (msg.permissionMode !== undefined && !MODES.includes(msg.permissionMode)) return
+        // The composer's model and effort: a model name or alias, and an effort level or '' for the default.
+        const model = msg.model
+        const effort = msg.effort
+        if (model !== undefined && (typeof model !== 'string' || !MODEL_NAME.test(model))) throw new Error('Invalid model.')
+        if (effort !== undefined && effort !== '' && !(provider === 'codex' ? isCodexEffort(effort) : isClaudeEffort(effort))) throw new Error('Invalid effort.')
         const ns = msg.newSession
         if (
           ns &&
@@ -504,9 +597,21 @@ async function onClientMessage(ws: ServerWebSocket<unknown>, raw: string) {
         )
           throw new Error('Invalid new session options.')
         ws.subscribe(topic(sessionId))
+        // A run from before a reload still holds this session: end it, so the new run is the only writer.
+        if (provider === 'claude' && !runner.statuses()[sessionId]) {
+          const stray = (await strays()).find((s) => s.sessionId === sessionId)
+          if (stray) await endStray(stray.pid)
+        }
         // Codex threads are created up front (POST /api/codex/threads), so only Claude takes newSession here.
-        if (provider === 'codex') await codex.send(sessionId, msg.text, attachments)
-        else await runner.send(sessionId, msg.text, { attachments, permissionMode: msg.permissionMode, newSession: ns })
+        if (provider === 'codex') await codex.send(sessionId, msg.text, attachments, { model, effort: effort as string | undefined })
+        else
+          await runner.send(sessionId, msg.text, {
+            attachments,
+            permissionMode: msg.permissionMode,
+            model,
+            effort: effort as Effort | '' | undefined,
+            newSession: ns,
+          })
         return
       }
     }
@@ -514,6 +619,19 @@ async function onClientMessage(ws: ServerWebSocket<unknown>, raw: string) {
     reply(ws, { type: 'status', sessionId, status: 'error', error: err instanceof Error ? err.message : String(err) })
   }
 }
+
+/**
+ * Ends idle runs this server lost track of in a reload, and returns the rest.
+ * A busy one is left to finish its turn; it is ended once idle, or when its
+ * session is sent to again.
+ */
+async function reapStrays() {
+  const tracked = runner.statuses()
+  const all = (await strays()).filter((s) => !tracked[s.sessionId])
+  await Promise.all(all.filter((s) => !s.busy).map((s) => endStray(s.pid)))
+  return all.filter((s) => s.busy)
+}
+void reapStrays()
 
 const server = Bun.serve({
   hostname: '127.0.0.1',

@@ -1,4 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
+import { api } from '@/lib/api'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { AnimatePresence, motion } from 'motion/react'
 import { use, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -17,6 +18,7 @@ import { QuestionCard } from './QuestionCard'
 import { CompactSummary } from './CompactSummary'
 import { QuestionRecord } from './QuestionRecord'
 import { ToolGroup } from './ToolGroup'
+import { Working } from './Working'
 import { SkillGroup } from './SkillGroup'
 import { Composer } from './Composer'
 import { Markdown } from './Markdown'
@@ -25,7 +27,7 @@ import { ProviderIcon } from './ProviderIcon'
 import { SessionTitle } from './SessionTitle'
 import { StatusDot } from './SessionList'
 import { SessionCost } from '@/features/analytics/SessionCost'
-import { addPending, takeNewSession, takePrompt } from '@/features/new-session/pending'
+import { addPending, getPending, takeNewSession, takePrompt } from '@/features/new-session/pending'
 import type { Timeline } from './useSessionTimeline'
 
 const ease = [0.23, 1, 0.32, 1] as const
@@ -221,21 +223,6 @@ function Message({ message, results }: { message: HistoryMessage; results: Map<s
   )
 }
 
-function Working() {
-  return (
-    <div className="flex items-center gap-1 px-6 py-2" role="status" aria-label="Claude is working">
-      {[0, 1, 2].map((i) => (
-        <motion.span
-          key={i}
-          className="size-1.5 rounded-full bg-ink-3"
-          animate={{ opacity: [0.25, 1, 0.25], transform: ['scale(0.8)', 'scale(1)', 'scale(0.8)'] }}
-          transition={{ duration: 1.1, repeat: Infinity, delay: i * 0.15, ease: 'easeInOut' }}
-        />
-      ))}
-    </div>
-  )
-}
-
 const STATUS_LABEL = { running: 'Working', waiting: 'Needs you', error: 'Failed', idle: '' } as const
 
 export function SessionView({
@@ -253,12 +240,15 @@ export function SessionView({
   onOpenSession?: (sessionId: string) => void
 }) {
   // When the list (and so `session`) was last fetched: the clock the status dot judges freshness by.
-  const listedAt = useQueryClient().getQueryState(['sessions'])?.dataUpdatedAt
+  const queryClient = useQueryClient()
+  const listedAt = queryClient.getQueryState(['sessions'])?.dataUpdatedAt
   const scrollRef = useRef<HTMLDivElement>(null)
   const stick = useRef(true)
   const [atBottom, setAtBottom] = useState(true)
   const { provider, live, history, all, results } = timeline
   const rows = useMemo(() => visibleMessages(all), [all])
+  // What the composer's model picker shows until a model is picked: Claude's last reply, Codex's thread model.
+  const lastModel = provider === 'codex' ? session?.model : all.findLast((m) => m.type === 'assistant' && m.model && m.model !== '<synthetic>')?.model
 
   const virtualizer = useVirtualizer({
     count: rows.length,
@@ -401,7 +391,7 @@ export function SessionView({
               </div>
             </div>
           )}
-          {live.status === 'running' && !live.draft && <Working />}
+          {live.status === 'running' && !live.draft && <Working provider={provider} phase={live.phase} since={live.since} />}
 
           <div className="max-w-[calc(80ch+3rem)] space-y-2 px-6">
             <AnimatePresence>
@@ -464,7 +454,8 @@ export function SessionView({
         cwd={session.cwd}
         provider={provider}
         status={live.status}
-        mode={live.mode}
+        // A fresh session shows the mode it will start in until the server reports one.
+        mode={live.mode ?? getPending(session.sessionId)?.permissionMode}
         liveElsewhere={liveElsewhere}
         canCompact={rows.length > 0}
         onSend={(text, opts) => {
@@ -479,15 +470,44 @@ export function SessionView({
         onSetAfterPlan={live.setAfterPlan}
         onClear={
           onOpenSession && session.cwd
-            ? () => {
+            ? (pick) => {
                 const sessionId = crypto.randomUUID()
-                addPending({ sessionId, provider: 'claude', cwd: session.cwd!, permissionMode: 'default', prompt: '', createdAt: Date.now() })
+                // The fresh session keeps this one's permission mode (the one plan mode returns to, if planning), model and effort.
+                const mode = live.mode === 'plan' ? (live.afterPlan ?? 'default') : (live.mode ?? 'default')
+                const permissionMode = mode === 'acceptEdits' || mode === 'bypassPermissions' ? mode : 'default'
+                addPending({ sessionId, provider: 'claude', cwd: session.cwd!, permissionMode, ...pick, prompt: '', createdAt: Date.now() })
                 onOpenSession(sessionId)
+              }
+            : undefined
+        }
+        onReset={
+          provider === 'claude'
+            ? async (pick) => {
+                const id = session.sessionId
+                try {
+                  const { cwd } = await api<{ cwd?: string }>('/api/sessions/reset', {
+                    method: 'POST',
+                    headers: { 'content-type': 'application/json' },
+                    body: JSON.stringify({ sessionId: id }),
+                  })
+                  // Same id, nothing in it: the next message starts a fresh transcript here, in the same mode, model and effort.
+                  const mode = live.mode === 'plan' ? (live.afterPlan ?? 'default') : (live.mode ?? 'default')
+                  const permissionMode = mode === 'acceptEdits' || mode === 'bypassPermissions' ? mode : 'default'
+                  addPending({ sessionId: id, provider: 'claude', cwd: cwd ?? session.cwd ?? '', permissionMode, ...pick, prompt: '', createdAt: Date.now() })
+                  live.reset()
+                  queryClient.setQueryData(['messages', id], [])
+                  queryClient.removeQueries({ queryKey: ['context', id] })
+                  void queryClient.invalidateQueries({ queryKey: ['sessions'] })
+                  return undefined
+                } catch (err) {
+                  return err instanceof Error ? err.message.replace(/^\d{3}\s+/, '').replace(/^\{"error":"(.*)"\}$/, '$1') : 'Could not reset this session.'
+                }
               }
             : undefined
         }
         onInterrupt={live.interrupt}
         autoFocus
+        lastModel={lastModel}
       />
     </div>
   )

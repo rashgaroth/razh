@@ -26,10 +26,13 @@ import {
 import type { Provider } from '@/lib/types'
 import type { PermissionMode, RunStatus } from '@/lib/ws'
 import { cn } from '@/lib/utils'
+import { NO_ATTACHMENTS, useDrafts } from '@/stores/drafts'
 import { accepts, toAttachments } from './composer/attachments'
+import { EffortPicker, ModelPicker } from '@/features/new-session/ModelPicker'
 import { ModeMenu } from './ModeMenu'
 import { ModeSweep } from './composer/ModeSweep'
 import { Highlight } from './composer/Highlight'
+import { useSessionPick } from './composer/pick'
 import { SessionActions } from './composer/SessionActions'
 import { Suggestions, type SuggestionRow } from './composer/Suggestions'
 import type { AppMode, Attached, SendOptions } from './useLiveSession'
@@ -43,6 +46,7 @@ const APP_COMMANDS: Command[] = [
   { name: 'clear', description: 'Start fresh in this folder', argumentHint: '' },
   { name: 'compact', description: 'Summarise the conversation to free context', argumentHint: '[instructions]' },
   { name: 'plan', description: 'Plan first, no edits until you approve', argumentHint: '' },
+  { name: 'reset', description: 'Erase this chat and start over in this session', argumentHint: '' },
 ]
 
 /** Ranks by name prefix, then name, then description. */
@@ -88,8 +92,10 @@ export function Composer({
   afterPlan,
   onSetAfterPlan,
   onClear,
+  onReset,
   onInterrupt,
   autoFocus,
+  lastModel,
 }: {
   sessionId: string
   cwd?: string
@@ -102,15 +108,23 @@ export function Composer({
   onSetMode: (mode: AppMode) => void
   afterPlan?: PermissionMode
   onSetAfterPlan: (mode: AppMode) => void
-  onClear?: () => void
+  /** Opens a fresh session in this folder, carrying the model and effort picked here. */
+  onClear?: (pick: { model?: string; effort?: string }) => void
+  /** Erases this session's conversation and keeps the session; resolves to why it could not. */
+  onReset?: (pick: { model?: string; effort?: string }) => Promise<string | undefined>
   onInterrupt: () => void
   autoFocus?: boolean
+  /** The model the transcript last used, shown until a model is picked. */
+  lastModel?: string
 }) {
   const claude = provider === 'claude'
   const agentName = claude ? 'Claude' : 'Codex'
-  const [text, setText] = useState('')
-  const [caret, setCaret] = useState(0)
-  const [attachments, setAttachments] = useState<Attached[]>([])
+  // The draft lives in a store per session, so switching sessions and coming back keeps it.
+  const text = useDrafts((s) => s.text[sessionId] ?? '')
+  const attachments = useDrafts((s) => s.attachments[sessionId] ?? NO_ATTACHMENTS)
+  const setText = (next: string) => useDrafts.getState().setText(sessionId, next)
+  const setAttachments = (update: Attached[] | ((prev: Attached[]) => Attached[])) => useDrafts.getState().setAttachments(sessionId, update)
+  const [caret, setCaret] = useState(() => text.length)
   const [problem, setProblem] = useState<string>()
   const [tookOver, setTookOver] = useState(false)
   const [focused, setFocused] = useState(false)
@@ -125,6 +139,7 @@ export function Composer({
   const listId = useId()
   const busy = status === 'running' || status === 'waiting'
   const locked = liveElsewhere && !tookOver
+  const sel = useSessionPick(sessionId, provider, lastModel)
 
   useEffect(() => {
     if (autoFocus && !locked) ref.current?.focus({ preventScroll: true })
@@ -270,6 +285,14 @@ export function Composer({
     setDismissed(undefined)
   }
 
+  /** What this session runs on, for Clear and Reset to carry: the shown model (unless default) and effort. */
+  function current() {
+    const model = sel.value.slice(sel.value.indexOf(':') + 1)
+    return { model: model === 'default' ? undefined : model, effort: sel.effort || undefined }
+  }
+  const clear = () => onClear?.(current())
+  const resetChat = () => void onReset?.(current()).then(setProblem)
+
   function submit() {
     if (locked) return
     // A trigger character left on its own (after Tab) is not part of the message.
@@ -283,7 +306,12 @@ export function Composer({
     if (claude) {
       if (value === '/clear' && !files.length && onClear) {
         reset()
-        onClear()
+        clear()
+        return
+      }
+      if (value === '/reset' && !files.length && onReset) {
+        reset()
+        resetChat()
         return
       }
       if (value === '/plan' && !files.length) {
@@ -298,7 +326,7 @@ export function Composer({
     }
     if (!value && !files.length) return
     // WhatsApp-style *bold* and ~strike~ go out as Markdown, which Claude and the transcript read.
-    onSend(toMarkdown(value), { attachments: files, permissionMode })
+    onSend(toMarkdown(value), { attachments: files, permissionMode, ...sel.send })
     reset()
   }
 
@@ -429,55 +457,11 @@ export function Composer({
             )}
           </AnimatePresence>
 
-          <div className="flex items-end gap-1">
-            <DropdownMenu modal={false}>
-              <DropdownMenuTrigger asChild>
-                <button type="button" aria-label="Attach" disabled={locked} className={tool}>
-                  <IconAttach className="size-4" />
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent side="top" align="start" sideOffset={8} className={card} onCloseAutoFocus={(e) => e.preventDefault()}>
-                <DropdownMenuItem className="gap-2.5 rounded-md py-1.5 pr-2.5 pl-2 text-xs focus:bg-paper-2" disabled={!cwd} onSelect={() => insertAtCaret('@')}>
-                  <IconFolder className="size-4 text-ink-3" aria-hidden />
-                  <span className="flex-1">File in this folder</span>
-                  <kbd className="font-mono text-2xs text-ink-3">@</kbd>
-                </DropdownMenuItem>
-                <DropdownMenuItem className="gap-2.5 rounded-md py-1.5 pr-2.5 pl-2 text-xs focus:bg-paper-2" onSelect={() => fileInput.current?.click()}>
-                  <IconUpload className="size-4 text-ink-3" aria-hidden />
-                  <span className="flex-1">{claude ? 'Upload image or PDF' : 'Upload image'}</span>
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-            <input
-              ref={fileInput}
-              type="file"
-              multiple
-              accept={accepts(claude)}
-              className="hidden"
-              onChange={(e) => {
-                void attach([...(e.target.files ?? [])])
-                e.target.value = ''
-                ref.current?.focus({ preventScroll: true })
-              }}
-            />
-
-            {/* One control for the mode; a typed `/plan` shows as Plan for this message. */}
-            {claude && (
-              <ModeMenu
-                mode={mode}
-                planned={planOn && mode !== 'plan'}
-                afterPlan={afterPlan}
-                busy={busy}
-                onChange={onSetMode}
-                onAfterPlan={onSetAfterPlan}
-              />
-            )}
-
-            <div className="relative min-w-0 flex-1 self-stretch">
+            <div className="relative min-w-0">
               <div
                 ref={backdrop}
                 aria-hidden
-                className="pointer-events-none absolute inset-0 overflow-hidden px-1.5 py-1 text-sm leading-5 break-words whitespace-pre-wrap text-ink"
+                className="pointer-events-none absolute inset-0 overflow-hidden px-2 pt-1.5 pb-1 text-sm leading-5 break-words whitespace-pre-wrap text-ink"
               >
                 {segments(text, (n) => known.has(n)).map((segment, i) => (
                   <Highlight key={i} segment={segment} />
@@ -557,10 +541,67 @@ export function Composer({
                 aria-expanded={showList}
                 aria-autocomplete="list"
                 aria-activedescendant={showList && rows.length ? `${listId}-${activeRow}` : undefined}
-                className="relative block max-h-60 min-h-7 w-full resize-none bg-transparent px-1.5 py-1 text-sm leading-5 text-transparent caret-ink outline-none [field-sizing:content] [scrollbar-width:none] placeholder:text-ink-3 selection:bg-ink/15"
+                className="relative block max-h-60 min-h-7 w-full resize-none bg-transparent px-2 pt-1.5 pb-1 text-sm leading-5 text-transparent caret-ink outline-none [field-sizing:content] [scrollbar-width:none] placeholder:text-ink-3 selection:bg-ink/15"
               />
             </div>
 
+          <div className="mt-0.5 flex items-center gap-0.5">
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger asChild>
+                <button type="button" aria-label="Attach" disabled={locked} className={tool}>
+                  <IconAttach className="size-4" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent side="top" align="start" sideOffset={8} className={card} onCloseAutoFocus={(e) => e.preventDefault()}>
+                <DropdownMenuItem className="gap-2.5 rounded-md py-1.5 pr-2.5 pl-2 text-xs focus:bg-paper-2" disabled={!cwd} onSelect={() => insertAtCaret('@')}>
+                  <IconFolder className="size-4 text-ink-3" aria-hidden />
+                  <span className="flex-1">File in this folder</span>
+                  <kbd className="font-mono text-2xs text-ink-3">@</kbd>
+                </DropdownMenuItem>
+                <DropdownMenuItem className="gap-2.5 rounded-md py-1.5 pr-2.5 pl-2 text-xs focus:bg-paper-2" onSelect={() => fileInput.current?.click()}>
+                  <IconUpload className="size-4 text-ink-3" aria-hidden />
+                  <span className="flex-1">{claude ? 'Upload image or PDF' : 'Upload image'}</span>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <input
+              ref={fileInput}
+              type="file"
+              multiple
+              accept={accepts(claude)}
+              className="hidden"
+              onChange={(e) => {
+                void attach([...(e.target.files ?? [])])
+                e.target.value = ''
+                ref.current?.focus({ preventScroll: true })
+              }}
+            />
+
+            {/* One control for the mode; a typed `/plan` shows as Plan for this message. */}
+            {claude && (
+              <ModeMenu
+                mode={mode}
+                planned={planOn && mode !== 'plan'}
+                afterPlan={afterPlan}
+                busy={busy}
+                onChange={onSetMode}
+                onAfterPlan={onSetAfterPlan}
+              />
+            )}
+
+            {/* What the next message runs on; a pick holds for the messages after it. */}
+            <ModelPicker compact only={provider} value={sel.value} onChange={sel.setModel} disabled={locked} />
+            <EffortPicker compact model={sel.value} value={sel.effort} onChange={sel.setEffort} disabled={locked} />
+            <span className="flex-1" />
+            {claude && onClear && (
+              <SessionActions
+                canCompact={canCompact && !busy && !locked}
+                onCompact={() => onSend('/compact', { attachments: [], ...sel.send })}
+                onClear={clear}
+                canReset={!!onReset && !busy && !locked}
+                onReset={resetChat}
+              />
+            )}
             <button
               type="button"
               aria-label={stop ? 'Interrupt' : 'Send'}
@@ -581,13 +622,6 @@ export function Composer({
                 </motion.span>
               </AnimatePresence>
             </button>
-            {claude && onClear && (
-              <SessionActions
-                canCompact={canCompact && !busy && !locked}
-                onCompact={() => onSend('/compact', { attachments: [] })}
-                onClear={onClear}
-              />
-            )}
           </div>
         </motion.div>
 

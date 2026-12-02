@@ -1,8 +1,8 @@
 import { afterAll, expect, test } from 'bun:test'
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileInfo, resolveMedia, serveFile } from './files'
+import { fileInfo, resolveMedia, serveFile, trashMedia } from './files'
 
 const dir = mkdtempSync(join(tmpdir(), 'razh-files-'))
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
@@ -36,4 +36,23 @@ test('serves with nosniff, sandboxes SVG, and answers ranges', async () => {
   } finally {
     server.stop()
   }
+})
+
+test('trashMedia moves a media file to the Trash and refuses other files and links', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'razh-trash-'))
+  const shot = join(home, 'shot.png')
+  writeFileSync(shot, 'png')
+  writeFileSync(join(home, 'notes.txt'), 'text')
+  writeFileSync(join(home, 'real.png'), 'png')
+  symlinkSync(join(home, 'real.png'), join(home, 'link.png'))
+
+  expect(await trashMedia(shot, { home })).toBe(true)
+  expect(existsSync(shot)).toBe(false)
+  expect(existsSync(join(home, '.Trash', 'shot.png'))).toBe(true)
+
+  expect(await trashMedia(join(home, 'notes.txt'), { home })).toBe(false)
+  expect(existsSync(join(home, 'notes.txt'))).toBe(true)
+  await expect(trashMedia(join(home, 'link.png'), { home })).rejects.toThrow('link')
+  expect(existsSync(join(home, 'real.png'))).toBe(true)
+  rmSync(home, { recursive: true, force: true })
 })

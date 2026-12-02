@@ -15,6 +15,7 @@ export type CodexSessionRow = {
   model?: string
   provider: 'codex'
   archived?: boolean
+  razh?: boolean
 }
 
 type Block = { type: string; [k: string]: unknown }
@@ -139,6 +140,8 @@ export function createCodexThreads(rpc: Rpc) {
           cwd: t.cwd ?? undefined,
           model: t.model ?? undefined,
           provider: 'codex',
+          // Threads RAZH created carry its client name (older ones, its previous name).
+          ...(t.originator === 'razh' || t.originator === 'nvp-assistant' ? { razh: true } : {}),
           ...(archived ? { archived: true } : {}),
         })
       }

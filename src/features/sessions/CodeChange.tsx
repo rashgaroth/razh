@@ -2,7 +2,7 @@ import { FileDiff } from '@pierre/diffs/react'
 import { useState, type CSSProperties, type ReactNode } from 'react'
 import IconFile from '~icons/solar/file-text-bold-duotone'
 import { cn } from '@/lib/utils'
-import { codeChanges } from '@/lib/codeChange'
+import { codeChanges, type CodeChange } from '@/lib/codeChange'
 import { shortPath } from '@/lib/format'
 import { useResolvedTheme } from '@/lib/theme'
 
@@ -100,11 +100,16 @@ function DiffStats({ added, removed }: { added: number; removed: number }) {
 /** Changed files from one tool call, drawn like a pull request diff. */
 export function CodeChangeView({ name, input, error, fallback }: ToolCall & { error?: string; fallback: ReactNode }) {
   const changes = codeChanges(name, input)
+  if (changes.length === 0) return fallback
+  return <CodeChangesView changes={changes} error={error} />
+}
+
+/** Parsed file diffs, drawn like a pull request. Paths show as given. */
+export function CodeChangesView({ changes, error }: { changes: CodeChange[]; error?: string }) {
   const themeType = useResolvedTheme()
   const [style, setStyle] = useState<DiffStyle>(() => (localStorage.getItem(STYLE_KEY) === 'split' ? 'split' : 'unified'))
   // Split only helps when both sides exist.
   const canSplit = changes.some((c) => c.added > 0 && c.removed > 0)
-  if (changes.length === 0) return fallback
 
   return (
     <div className="space-y-2">

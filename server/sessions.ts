@@ -1,8 +1,18 @@
+import { existsSync } from 'node:fs'
 import { readdir, readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { stashImage } from './images'
-import { archiveSession, deleteSession, getSessionMessages, listSessions, unarchiveSession, type SDKSessionInfo } from '@anthropic-ai/claude-agent-sdk'
+import { moveToTrash } from './trash'
+import {
+  archiveSession,
+  deleteSession,
+  getSessionInfo,
+  getSessionMessages,
+  listSessions,
+  unarchiveSession,
+  type SDKSessionInfo,
+} from '@anthropic-ai/claude-agent-sdk'
 
 export type SessionRow = SDKSessionInfo & {
   /** PID of a Claude Code process outside this app that currently holds the session. */
@@ -20,19 +30,33 @@ function isAlive(pid: number) {
   }
 }
 
+/** Parent pid of every running process, from one `ps` call. */
+function parents() {
+  const map = new Map<number, number>()
+  const out = Bun.spawnSync(['ps', '-axo', 'pid=,ppid=']).stdout.toString()
+  for (const line of out.split('\n')) {
+    const [pid, ppid] = line.trim().split(/\s+/).map(Number)
+    if (pid) map.set(pid, ppid)
+  }
+  return map
+}
+
+type Holder = { pid: number; busy: boolean; /** A child of this server: a run from an earlier reload that RAZH lost track of. */ ours: boolean }
+
 /**
  * Reads `~/.claude/sessions/<pid>.json`, an undocumented CLI file. Best-effort:
  * any parse failure just means no live badge. Sibling `*.key` files hold peer
  * tokens and are never read.
  */
-async function liveSessions(): Promise<Map<string, number>> {
-  const live = new Map<string, number>()
+async function holders(): Promise<Map<string, Holder>> {
+  const live = new Map<string, Holder>()
   let files: string[]
   try {
     files = await readdir(LIVE_DIR)
   } catch {
     return live
   }
+  const parentOf = parents()
   await Promise.all(
     files
       .filter((f) => /^\d+\.json$/.test(f))
@@ -40,7 +64,7 @@ async function liveSessions(): Promise<Map<string, number>> {
         try {
           const marker = JSON.parse(await readFile(join(LIVE_DIR, f), 'utf8'))
           if (typeof marker.sessionId === 'string' && typeof marker.pid === 'number' && isAlive(marker.pid)) {
-            live.set(marker.sessionId, marker.pid)
+            live.set(marker.sessionId, { pid: marker.pid, busy: marker.status === 'busy', ours: parentOf.get(marker.pid) === process.pid })
           }
         } catch {
           // Ignore malformed or concurrently rewritten markers.
@@ -52,12 +76,37 @@ async function liveSessions(): Promise<Map<string, number>> {
 
 /** Whether a Claude Code process outside this app holds the session right now. */
 export async function isLiveElsewhere(sessionId: string) {
-  return (await liveSessions()).has(sessionId)
+  const h = (await holders()).get(sessionId)
+  return !!h && !h.ours
+}
+
+/**
+ * Runs this server started before a reload (`bun --watch` restarts in the same
+ * process, so their CLI children live on, untracked). They are RAZH's own, not
+ * a terminal's: never shown as open elsewhere, and ended once idle or when the
+ * session is sent to again.
+ */
+export async function strays() {
+  return [...(await holders())].filter(([, h]) => h.ours).map(([sessionId, h]) => ({ sessionId, ...h }))
+}
+
+/** Ends a stray run and waits for it to exit, so a new run does not race it on the transcript. */
+export async function endStray(pid: number) {
+  try {
+    process.kill(pid, 'SIGTERM')
+  } catch {
+    return
+  }
+  for (let i = 0; i < 30 && isAlive(pid); i++) await Bun.sleep(100)
+  if (isAlive(pid)) process.kill(pid, 'SIGKILL')
 }
 
 export async function listAllSessions(): Promise<SessionRow[]> {
-  const [sessions, live] = await Promise.all([listSessions(), liveSessions()])
-  return sessions.map((s) => ({ ...s, livePid: live.get(s.sessionId) }))
+  const [sessions, live] = await Promise.all([listSessions(), holders()])
+  return sessions.map((s) => {
+    const h = live.get(s.sessionId)
+    return { ...s, livePid: h && !h.ours ? h.pid : undefined }
+  })
 }
 
 const MAX_TOOL_RESULT = 16_000
@@ -115,4 +164,27 @@ export function manageSession(sessionId: string, action: 'archive' | 'unarchive'
   if (action === 'archive') return archiveSession(sessionId)
   if (action === 'unarchive') return unarchiveSession(sessionId)
   return deleteSession(sessionId)
+}
+
+/** A Claude session's transcript and its subagent folder, in whichever project folder holds it. */
+async function transcriptFiles(sessionId: string, home = homedir()) {
+  const root = join(home, '.claude', 'projects')
+  for (const dir of await readdir(root).catch(() => [])) {
+    const file = join(root, dir, `${sessionId}.jsonl`)
+    if (existsSync(file)) return [file, join(root, dir, sessionId)].filter((p) => existsSync(p))
+  }
+  return []
+}
+
+/**
+ * Erases a session's conversation but keeps the session: the transcript (and
+ * its subagent folder) moves to the Trash, and the next message starts a fresh
+ * transcript under the same id. Returns the folder the session ran in.
+ */
+export async function resetSession(sessionId: string, { home }: { home?: string } = {}) {
+  const files = await transcriptFiles(sessionId, home)
+  if (!files.length) throw new Error('Session not found.')
+  const cwd = (await getSessionInfo(sessionId).catch(() => undefined))?.cwd
+  for (const f of files) await moveToTrash(f, { home })
+  return { cwd }
 }

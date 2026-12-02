@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { HistoryMessage, Provider } from '@/lib/types'
-import { listen, send as wsSend, subscribe, type Approval, type Attachment, type PermissionMode, type RunStatus } from '@/lib/ws'
+import { listen, send as wsSend, subscribe, type Approval, type Attached, type PermissionMode, type Phase, type RunStatus } from '@/lib/ws'
 
 export type NewSessionOptions = { cwd: string; model?: string; effort?: string; permissionMode: 'default' | 'acceptEdits' | 'plan' | 'bypassPermissions' }
 
@@ -18,15 +18,24 @@ type LiveState = {
   mode?: PermissionMode
   /** While in plan mode: the mode the session returns to once the plan is approved. */
   afterPlan?: PermissionMode
+  /** What the running turn is doing, and since when the turn has run (ms). */
+  phase?: Phase
+  since?: number
 }
 
-/** An attachment as the composer holds it: the payload plus a preview URL for the optimistic message. */
-export type Attached = Attachment & { id: string; url: string; /** Image number, matching its `[Image #n]` marker in the text. */ n?: number }
+export type { Attached } from '@/lib/ws'
 
 /** Modes the app can ask for; the server may report others (e.g. `auto`) that it only shows. */
 export type AppMode = NewSessionOptions['permissionMode']
 
-export type SendOptions = { attachments?: Attached[]; permissionMode?: AppMode; newSession?: NewSessionOptions }
+export type SendOptions = {
+  attachments?: Attached[]
+  permissionMode?: AppMode
+  /** Model and effort picked in the composer; sent only once picked, so an untouched session keeps its own. */
+  model?: string
+  effort?: string
+  newSession?: NewSessionOptions
+}
 
 const initial = (status: RunStatus = 'idle'): LiveState => ({ status, tail: [], draft: '', approvals: [] })
 
@@ -71,11 +80,18 @@ export function useLiveSession(sessionId: string | undefined, provider: Provider
             // Claude's status always carries its mode; Codex's never does, so its afterPlan stays put.
             afterPlan: e.permissionMode ? e.afterPlan : s.afterPlan,
             draft: e.status === 'idle' || e.status === 'error' ? '' : s.draft,
+            // A turn's clock starts when it first runs and stops when it settles; a run joined midway counts from now.
+            ...(e.status === 'running' ? { since: s.since ?? Date.now(), phase: s.phase ?? { kind: 'thinking' } } : {}),
+            ...(e.status === 'idle' || e.status === 'error' ? { since: undefined, phase: undefined } : {}),
           }))
           if (e.status === 'idle' || e.status === 'error') settle()
           break
         case 'delta':
           setState((s) => ({ ...s, draft: s.draft + e.text }))
+          break
+        case 'phase':
+          // A replay on subscribe carries the turn's real start.
+          setState((s) => ({ ...s, phase: { kind: e.phase, tool: e.tool }, since: e.since ?? s.since }))
           break
         case 'message':
           // User turns are shown optimistically on send; only tool results come back here.
@@ -106,7 +122,7 @@ export function useLiveSession(sessionId: string | undefined, provider: Provider
   }, [sessionId, provider, queryClient])
 
   const send = useCallback(
-    (text: string, { attachments = [], permissionMode, newSession }: SendOptions = {}) => {
+    (text: string, { attachments = [], permissionMode, model, effort, newSession }: SendOptions = {}) => {
       if (!sessionId) return
       const optimistic: HistoryMessage = {
         uuid: `local-${crypto.randomUUID()}`,
@@ -119,7 +135,16 @@ export function useLiveSession(sessionId: string | undefined, provider: Provider
           ...(text ? [{ type: 'text' as const, text }] : []),
         ],
       }
-      setState((s) => ({ ...s, status: 'running', error: undefined, mode: permissionMode ?? s.mode, tail: [...s.tail, optimistic] }))
+      setState((s) => ({
+        ...s,
+        status: 'running',
+        error: undefined,
+        mode: permissionMode ?? s.mode,
+        tail: [...s.tail, optimistic],
+        // A prompt goes to the model first; a message queued mid-turn keeps the turn's clock.
+        since: s.since ?? Date.now(),
+        phase: s.since ? s.phase : { kind: 'thinking' },
+      }))
       void wsSend({
         type: 'send',
         sessionId,
@@ -127,6 +152,8 @@ export function useLiveSession(sessionId: string | undefined, provider: Provider
         text,
         attachments: attachments.map(({ kind, name, mediaType, data }) => ({ kind, name, mediaType, data })),
         permissionMode,
+        model,
+        effort,
         newSession,
       })
     },
@@ -166,5 +193,8 @@ export function useLiveSession(sessionId: string | undefined, provider: Provider
     if (sessionId) void wsSend({ type: 'interrupt', sessionId, provider })
   }, [sessionId, provider])
 
-  return { ...state, send, setMode, setAfterPlan, decide, interrupt }
+  /** Forgets everything shown live, after the conversation was reset. */
+  const reset = useCallback(() => setState(initial()), [])
+
+  return { ...state, send, setMode, setAfterPlan, decide, interrupt, reset }
 }

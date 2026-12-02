@@ -25,6 +25,8 @@ export type SessionRow = {
   /** PID of a Claude Code process outside this app holding the session. */
   livePid?: number
   archived?: boolean
+  /** RAZH has driven this session at least once (started or resumed here). */
+  razh?: boolean
 }
 
 export type Block =

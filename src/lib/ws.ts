@@ -8,10 +8,14 @@ export type ServerEvent = { sessionId: string } & (
   | { type: 'status'; status: RunStatus; error?: string; permissionMode?: PermissionMode; /** While in plan mode: the mode it returns to. */ afterPlan?: PermissionMode }
   | { type: 'message'; message: import('./types').HistoryMessage }
   | { type: 'delta'; text: string }
+  | { type: 'phase'; phase: Phase['kind']; tool?: string; since?: number }
   | { type: 'approval'; approval: Approval }
   | { type: 'approval-done'; id: string }
   | { type: 'turn-end'; costUsd?: number; isError: boolean }
 )
+
+/** What a running agent is doing: thinking, running a tool (by name), or writing its reply. */
+export type Phase = { kind: 'thinking' | 'tool' | 'writing'; tool?: string }
 
 export type RunStatus = 'running' | 'waiting' | 'idle' | 'error'
 
@@ -19,6 +23,9 @@ export type PermissionMode = 'default' | 'acceptEdits' | 'plan' | 'bypassPermiss
 
 /** A file sent with a message, base64 without the data-URL prefix. */
 export type Attachment = { kind: 'image' | 'pdf'; name: string; mediaType: string; data: string }
+
+/** An attachment as the composer holds it: the payload plus a preview URL for the optimistic message. */
+export type Attached = Attachment & { id: string; url: string; /** Image number, matching its `[Image #n]` marker in the text. */ n?: number }
 
 export type Approval = {
   id: string

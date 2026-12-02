@@ -66,6 +66,7 @@ Bun.serve  (server/)
 
 - Sessions are the same ones the CLI uses. A session started here can be resumed with `claude --resume <id>`, and the other way round.
 - A session that is still open in a terminal is shown read-only until you choose **Take over**, because two writers on one session drift apart.
+- RAZH's own CLI processes never count as a terminal. `bun --watch` reloads in the same process, so a run started before a reload lives on untracked; it reads as running while it finishes its turn, is ended once idle (on start and on every session list), and is ended at once when you send to its session again, so the new run is the only writer.
 - Analytics read `~/.claude/projects/**/*.jsonl`. The first index of a few GB takes seconds; after that only appended bytes are read. Costs are what the work would cost on the API, not what a subscription bills.
 
 ## Security model
@@ -99,6 +100,8 @@ The sessions view has a third column beside the chat. It stacks one box per kind
 
 `GET /api/sessions/:id/context` returns the shells and artifacts; the rest comes from the session's messages. Sessions open in a terminal reload when their transcript changes (checked with the 10 s session poll).
 
+The panel's header switches between **Session** (the boxes above) and **Git**. The Git tab works on the repository holding the session's folder; when the folder is not a repository but holds some one level down (a folder of projects), a picker chooses among them. It shows the branch with a switcher (local, remote, or a new branch), one sync button that fetches, pulls, pushes or publishes depending on where the branch stands, the working tree changes, all checked by default, where the checked files are what the commit records (the index is untouched until Commit), and a commit form, and History: every branch's commits with a lane graph, each opening its diff. It runs the `git` CLI (`server/git.ts`) and never prompts: a push that needs credentials the system keychain or SSH agent cannot supply fails with git's message. Reads skip optional locks so the 4 s status poll does not compete with an agent's own git commands. A Write button has Claude (Haiku) or Codex draft the summary and description from the checked files' diff (`server/commitMessage.ts`), with no tools and none of the user's settings. Routes: `GET /api/git/repos|status|branches|log|diff`, `POST /api/git/action`, `POST /api/git/message`.
+
 ### Context window and plan usage
 
 - **Context window**: a ring in the chat header shows how full the session's context is. For Claude it is the latest main-chain reply's tokens (or the size after a compaction) against the model's window, which the SDK reports once per model. For Codex it is the last `token_count` event of the rollout against `model_context_window`.
@@ -124,7 +127,7 @@ server/                 Bun API, WebSocket and indexer
 src/app/                Shell, rail, command palette
 src/features/sessions/  Session list, chat view, composer, approvals;
                         support/ holds the context panel (shells, artifacts,
-                        thinking, code changes)
+                        thinking, code changes) and support/git/ its Git tab
 src/features/new-session/  Folder picker, model picker, permission modes
 src/features/analytics/ Usage page and per-session cost
 src/features/settings/  Settings

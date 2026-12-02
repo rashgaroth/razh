@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import IconActions from '~icons/solar/widget-bold-duotone'
 import IconClear from '~icons/solar/broom-bold-duotone'
 import IconCompact from '~icons/solar/minimize-square-bold-duotone'
+import IconReset from '~icons/solar/history-2-bold-duotone'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
 
@@ -25,7 +26,19 @@ function Action({ icon: Icon, title, detail, command }: { icon: typeof IconClear
  * on click or Enter for the keyboard; a short close delay lets the pointer
  * cross the gap into the menu.
  */
-export function SessionActions({ canCompact, onCompact, onClear }: { canCompact: boolean; onCompact: () => void; onClear: () => void }) {
+export function SessionActions({
+  canCompact,
+  canReset,
+  onCompact,
+  onClear,
+  onReset,
+}: {
+  canCompact: boolean
+  canReset: boolean
+  onCompact: () => void
+  onClear: () => void
+  onReset: () => void
+}) {
   const [open, setOpen] = useState(false)
   const closing = useRef<ReturnType<typeof setTimeout>>(undefined)
   const hold = () => clearTimeout(closing.current)
@@ -69,6 +82,9 @@ export function SessionActions({ canCompact, onCompact, onClear }: { canCompact:
         </DropdownMenuItem>
         <DropdownMenuItem className={item} onSelect={onClear}>
           <Action icon={IconClear} title="Clear" detail="Start fresh in this folder" command="/clear" />
+        </DropdownMenuItem>
+        <DropdownMenuItem className={item} disabled={!canReset} onSelect={onReset}>
+          <Action icon={IconReset} title="Reset" detail="Erase this chat and start over here" command="/reset" />
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

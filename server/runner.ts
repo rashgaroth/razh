@@ -57,6 +57,8 @@ export type ServerEvent =
     }
   | { type: 'message'; sessionId: string; message: { uuid: string; type: 'user' | 'assistant'; model?: string; content: Block[] } }
   | { type: 'delta'; sessionId: string; text: string }
+  /** What the agent is doing right now, for the working indicator: thinking, running a tool, or writing its reply. */
+  | { type: 'phase'; sessionId: string; phase: 'thinking' | 'tool' | 'writing'; tool?: string; /** When the turn started (ms), on replays. */ since?: number }
   | { type: 'approval'; sessionId: string; approval: Approval }
   | { type: 'approval-done'; sessionId: string; id: string }
   | { type: 'turn-end'; sessionId: string; costUsd?: number; isError: boolean }
@@ -76,6 +78,10 @@ export type SendOptions = {
   attachments?: Attachment[]
   /** Switch the session to this mode before the message is delivered. */
   permissionMode?: PermissionMode
+  /** Model for this message and the ones after it: an alias, a full id, or `default`. */
+  model?: string
+  /** Effort for this message and the ones after it; `''` is the model's default. */
+  effort?: Effort | ''
   newSession?: { cwd: string; model?: string; effort?: Effort; permissionMode: PermissionMode }
 }
 
@@ -93,13 +99,19 @@ type Run = {
   mode: PermissionMode
   /** Launched with `allowDangerouslySkipPermissions`; the CLI takes Bypass only then. */
   canBypass: boolean
+  /** What the run was last set to, so a send only changes what differs. */
+  model: string
+  effort: Effort | ''
   pending: Map<string, Pending>
   idleTimer?: ReturnType<typeof setTimeout>
 }
 
 /** Tells the agent how to put media in front of the user here; paths are what the app detects. */
-const VIEWER_HINT =
-  'This session is viewed in a web app that previews local images, videos, audio and PDFs inline. When you create a media file or want the user to look at one, write its absolute path in your reply.'
+const VIEWER_HINT = [
+  'This session is viewed in a web app that previews local images, videos, audio and PDFs inline. When you create a media file or want the user to look at one, write its absolute path in your reply.',
+  // The app renders ```mermaid blocks as diagrams; the user reads flowcharts best.
+  'The app also renders ```mermaid code blocks as diagrams. When you explain a flow, a workflow, a process or a concept with steps (in a discussion, an answer about how something works, or a plan), add one simple Mermaid flowchart next to the prose: `flowchart TD` or `flowchart LR` only (no sequence, class or other diagram types), short node labels, at most about 12 nodes. Skip it for one-step answers and plain code changes.',
+].join(' ')
 
 // ponytail: idle runs are closed after 20 minutes to free the claude process;
 // make it a setting if long-idle sessions turn out to matter.
@@ -231,6 +243,13 @@ export function createRunner(publish: (sessionId: string, event: ServerEvent) =>
       if (e.type === 'content_block_delta' && e.delta.type === 'text_delta') {
         publish(sessionId, { type: 'delta', sessionId, text: e.delta.text })
       }
+      // Each block's start says what comes next: thinking, a tool call or the reply.
+      if (e.type === 'content_block_start') {
+        const b = e.content_block
+        if (b.type === 'tool_use' || b.type === 'server_tool_use' || b.type === 'mcp_tool_use') publish(sessionId, { type: 'phase', sessionId, phase: 'tool', tool: b.name })
+        else if (b.type === 'text') publish(sessionId, { type: 'phase', sessionId, phase: 'writing' })
+        else if (b.type === 'thinking' || b.type === 'redacted_thinking') publish(sessionId, { type: 'phase', sessionId, phase: 'thinking' })
+      }
       return
     }
     if (msg.type === 'assistant' || msg.type === 'user') {
@@ -246,6 +265,8 @@ export function createRunner(publish: (sessionId: string, event: ServerEvent) =>
           content,
         },
       })
+      // A tool's result goes back to the model, which thinks about it before its next block.
+      if (msg.type === 'user' && content.some((c) => c.type === 'tool_result')) publish(sessionId, { type: 'phase', sessionId, phase: 'thinking' })
       return
     }
     if (msg.type === 'result') {
@@ -321,6 +342,8 @@ export function createRunner(publish: (sessionId: string, event: ServerEvent) =>
       status: 'running',
       mode: opts.permissionMode,
       canBypass,
+      model: opts.model ?? 'default',
+      effort: opts.effort ?? '',
       pending,
     }
     runs.set(sessionId, run)
@@ -342,14 +365,29 @@ export function createRunner(publish: (sessionId: string, event: ServerEvent) =>
     return run
   }
 
-  async function ensureRun(sessionId: string, newSession?: SendOptions['newSession']) {
+  async function ensureRun(sessionId: string, newSession?: SendOptions['newSession'], pick: Pick<SendOptions, 'model' | 'effort'> = {}) {
     const run = runs.get(sessionId)
     if (run) return run
     const mode = modes.get(sessionId)
-    if (newSession) return start({ sessionId, resume: false, ...newSession, permissionMode: mode ?? newSession.permissionMode })
+    // A run starts on the picked model and effort; `default` and `''` leave them to the CLI.
+    const model = pick.model && pick.model !== 'default' ? pick.model : undefined
+    const effort = pick.effort || undefined
+    if (newSession) return start({ sessionId, resume: false, model, effort, ...newSession, permissionMode: mode ?? newSession.permissionMode })
     const info = await getSessionInfo(sessionId)
     if (!info?.cwd) throw new Error('Session not found.')
-    return start({ sessionId, resume: true, cwd: info.cwd, permissionMode: mode ?? 'default' })
+    return start({ sessionId, resume: true, cwd: info.cwd, model, effort, permissionMode: mode ?? 'default' })
+  }
+
+  /** Moves a live run to the picked model and effort, if either differs from what it runs on. */
+  async function applyPick(run: Run, pick: Pick<SendOptions, 'model' | 'effort'>) {
+    if (pick.model !== undefined && pick.model !== run.model) {
+      await run.q.setModel(pick.model === 'default' ? undefined : pick.model)
+      run.model = pick.model
+    }
+    if (pick.effort !== undefined && pick.effort !== run.effort) {
+      await run.q.applyFlagSettings({ effortLevel: pick.effort || null })
+      run.effort = pick.effort
+    }
   }
 
   async function applyMode(sessionId: string, run: Run, mode: PermissionMode) {
@@ -360,7 +398,8 @@ export function createRunner(publish: (sessionId: string, event: ServerEvent) =>
   }
 
   async function send(sessionId: string, text: string, opts: SendOptions = {}) {
-    const run = await ensureRun(sessionId, opts.newSession)
+    const run = await ensureRun(sessionId, opts.newSession, opts)
+    await applyPick(run, opts)
     if (opts.permissionMode) await applyMode(sessionId, run, opts.permissionMode)
     setStatus(sessionId, run, 'running')
     run.push(userMessage(text, opts.attachments))

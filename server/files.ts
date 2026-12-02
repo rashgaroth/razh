@@ -1,5 +1,6 @@
-import { realpath, stat } from 'node:fs/promises'
+import { lstat, realpath, stat } from 'node:fs/promises'
 import { expand } from './fs'
+import { moveToTrash } from './trash'
 
 /**
  * Media files the agent made or pointed to, served to the chat and the Output
@@ -73,5 +74,17 @@ export async function reveal(input: string) {
   const media = await resolveMedia(input)
   if (!media) return false
   Bun.spawn(['open', '-R', media.path], { stdout: 'ignore', stderr: 'ignore' })
+  return true
+}
+
+/**
+ * Moves a media file the Output box lists to the Trash. Same media-only rule
+ * as serving; a symlink is refused, so the file behind it is never touched.
+ */
+export async function trashMedia(input: string, opts?: { home?: string }) {
+  const media = await resolveMedia(input)
+  if (!media) return false
+  if ((await lstat(expand(input))).isSymbolicLink()) throw new Error('This is a link; remove the file it points to in Finder.')
+  await moveToTrash(media.path, opts)
   return true
 }
