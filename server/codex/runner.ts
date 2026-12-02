@@ -21,6 +21,8 @@ type ThreadRun = {
   rpc: Rpc
   status: RunStatus
   error?: string
+  /** Codex's own error code for a failed turn (`unauthorized`, `httpConnectionFailed`, …). */
+  errorCode?: string
   turnId?: string
   model?: string
   /** Reasoning effort picked for a new thread; sent with each turn while this run lives. */
@@ -57,6 +59,19 @@ function turnOptions(run: ThreadRun) {
 }
 
 /** What a started item means for the working indicator. */
+/** The variant name of Codex's error info, a string or a one-key object (`{ httpConnectionFailed: {…} }`). */
+function errorCode(info: unknown) {
+  if (typeof info === 'string') return info
+  return info && typeof info === 'object' ? Object.keys(info)[0] : undefined
+}
+
+const CONNECTION_CODES = ['httpConnectionFailed', 'responseStreamConnectionFailed', 'responseStreamDisconnected']
+
+/** Codex does not say which try is next, so only whether the connection failed. */
+function retryOf(info: unknown) {
+  return { attempt: 0, max: 0, network: CONNECTION_CODES.includes(errorCode(info) ?? '') }
+}
+
 function codexPhase(item: any): { phase: 'thinking' | 'tool' | 'writing'; tool?: string } | undefined {
   switch (item?.type) {
     case 'reasoning':
@@ -77,10 +92,11 @@ function codexPhase(item: any): { phase: 'thinking' | 'tool' | 'writing'; tool?:
 export function createCodexRunner(makeRpc: () => Rpc, publish: (sessionId: string, event: ServerEvent) => void) {
   const runs = new Map<string, ThreadRun>()
 
-  function setStatus(threadId: string, run: ThreadRun, status: RunStatus, error?: string) {
+  function setStatus(threadId: string, run: ThreadRun, status: RunStatus, error?: string, errorCode?: string) {
     run.status = status
     run.error = error
-    publish(threadId, { type: 'status', sessionId: threadId, status, error })
+    run.errorCode = errorCode
+    publish(threadId, { type: 'status', sessionId: threadId, status, error, errorCode })
     clearTimeout(run.idleTimer)
     if (status === 'idle') run.idleTimer = setTimeout(() => release(threadId), IDLE_MS)
   }
@@ -125,6 +141,10 @@ export function createCodexRunner(makeRpc: () => Rpc, publish: (sessionId: strin
           run.usage = {}
           if (run.status !== 'waiting') setStatus(threadId, run, 'running')
           return
+        // A failed API call Codex will try again: say so instead of "Thinking".
+        case 'error':
+          if (p.willRetry) publish(threadId, { type: 'phase', sessionId: threadId, phase: 'retrying', retry: retryOf(p.error?.codexErrorInfo) })
+          return
         case 'item/agentMessage/delta':
           publish(threadId, { type: 'delta', sessionId: threadId, text: p.delta ?? '' })
           return
@@ -162,7 +182,7 @@ export function createCodexRunner(makeRpc: () => Rpc, publish: (sessionId: strin
             isError: turn.status === 'failed',
           })
           run.turnId = undefined
-          setStatus(threadId, run, turn.status === 'failed' ? 'error' : 'idle', turn.error?.message)
+          setStatus(threadId, run, turn.status === 'failed' ? 'error' : 'idle', turn.error?.message, errorCode(turn.error?.codexErrorInfo))
           return
         }
       }
@@ -323,7 +343,7 @@ export function createCodexRunner(makeRpc: () => Rpc, publish: (sessionId: strin
       const run = runs.get(threadId)
       if (!run) return []
       return [
-        { type: 'status', sessionId: threadId, status: run.status, error: run.error },
+        { type: 'status', sessionId: threadId, status: run.status, error: run.error, errorCode: run.errorCode },
         ...[...run.pending.values()].map(({ resolve: _r, ...approval }) => ({ type: 'approval' as const, sessionId: threadId, approval })),
       ]
     },

@@ -8,6 +8,8 @@ export type NewSessionOptions = { cwd: string; model?: string; effort?: string; 
 type LiveState = {
   status: RunStatus
   error?: string
+  /** Codex's code for the failure, when it gave one. */
+  errorCode?: string
   /** Messages received live since the last history fetch. */
   tail: HistoryMessage[]
   /** Text of the assistant block that is still streaming. */
@@ -76,6 +78,7 @@ export function useLiveSession(sessionId: string | undefined, provider: Provider
             ...s,
             status: e.status,
             error: e.error,
+            errorCode: e.errorCode,
             mode: e.permissionMode ?? s.mode,
             // Claude's status always carries its mode; Codex's never does, so its afterPlan stays put.
             afterPlan: e.permissionMode ? e.afterPlan : s.afterPlan,
@@ -91,7 +94,7 @@ export function useLiveSession(sessionId: string | undefined, provider: Provider
           break
         case 'phase':
           // A replay on subscribe carries the turn's real start.
-          setState((s) => ({ ...s, phase: { kind: e.phase, tool: e.tool }, since: e.since ?? s.since }))
+          setState((s) => ({ ...s, phase: { kind: e.phase, tool: e.tool, retry: e.retry }, since: e.since ?? s.since }))
           break
         case 'message':
           // User turns are shown optimistically on send; only tool results come back here.
@@ -139,6 +142,7 @@ export function useLiveSession(sessionId: string | undefined, provider: Provider
         ...s,
         status: 'running',
         error: undefined,
+        errorCode: undefined,
         mode: permissionMode ?? s.mode,
         tail: [...s.tail, optimistic],
         // A prompt goes to the model first; a message queued mid-turn keeps the turn's clock.

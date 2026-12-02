@@ -20,6 +20,11 @@ function save(sessionId: string, pick: Pick) {
   localStorage.setItem(KEY, JSON.stringify({ ...load(), [sessionId]: pick }))
 }
 
+/** What a send from outside the composer (Retry) carries: the session's remembered pick. */
+export function pickFor(sessionId: string): Pick {
+  return load()[sessionId] ?? {}
+}
+
 /** The picker entry for a model a transcript recorded: an alias for a current model, else the full id itself. */
 export function aliasFor(models: ModelInfo[] | undefined, model: string | undefined) {
   if (!model) return undefined

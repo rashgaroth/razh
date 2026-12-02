@@ -29,6 +29,10 @@ const TOOL_VERB: Record<string, string> = {
 function doing(p?: Phase) {
   if (!p || p.kind === 'thinking') return 'Thinking'
   if (p.kind === 'writing') return 'Writing'
+  if (p.kind === 'retrying') {
+    const n = p.retry?.max ? ` (${p.retry.attempt} of ${p.retry.max})` : ''
+    return `${p.retry?.network ? 'Connection lost, retrying' : 'API busy, retrying'}${n}`
+  }
   const tool = p.tool ?? ''
   if (tool.startsWith('mcp__')) return `Using ${tool.split('__')[1] ?? 'a tool'}`
   return TOOL_VERB[tool] ?? (tool ? `Running ${tool}` : 'Working')

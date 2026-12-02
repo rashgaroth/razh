@@ -13,6 +13,7 @@ import { createRunner, EFFORTS, type Attachment, type Effort, type RunStatus, ty
 import { endStray, isLiveElsewhere, listAllSessions, manageSession, readSessionMessages, resetSession, strays } from './sessions'
 import { createContextScanner } from './sessionContext'
 import { createLimits } from './limits'
+import { cancelLogin, loginState, startLogin } from './login'
 import { codexWindow } from './codex/window'
 import { getImage, SAFE_TYPES } from './images'
 import { fileInfo, reveal, serveFile, trashMedia } from './files'
@@ -104,7 +105,7 @@ const topic = (sessionId: string) => `s:${sessionId}`
 
 const driven = createLedger()
 /** Each running turn's start and current phase, so a view opened midway shows what is going on and for how long. */
-const turns = new Map<string, { since: number; phase: 'thinking' | 'tool' | 'writing'; tool?: string }>()
+const turns = new Map<string, { since: number; phase: Extract<ServerEvent, { type: 'phase' }>['phase']; tool?: string; retry?: Extract<ServerEvent, { type: 'phase' }>['retry'] }>()
 
 function publish(sessionId: string, event: ServerEvent) {
   // Every run here, Claude's or Codex's, reports a status first: that marks the session as RAZH's.
@@ -113,7 +114,7 @@ function publish(sessionId: string, event: ServerEvent) {
   if (event.type === 'status' && (event.status === 'idle' || event.status === 'error')) turns.delete(sessionId)
   if (event.type === 'phase') {
     const turn = turns.get(sessionId)
-    if (turn) Object.assign(turn, { phase: event.phase, tool: event.tool })
+    if (turn) Object.assign(turn, { phase: event.phase, tool: event.tool, retry: event.retry })
   }
   const data = JSON.stringify(event)
   server.publish(topic(sessionId), data)
@@ -250,6 +251,28 @@ async function api(req: Request, url: URL): Promise<Response> {
 
   if (req.method === 'GET' && url.pathname === '/api/limits') {
     return json(await limits.read())
+  }
+
+  if (url.pathname === '/api/login') {
+    const provider = req.method === 'GET' ? url.searchParams.get('provider') : ((await req.json().catch(() => null)) as { provider?: unknown } | null)?.provider
+    if (!isProvider(provider)) return json({ error: 'Unknown provider.' }, 400)
+    if (req.method === 'GET') return json(loginState(provider))
+    if (req.method === 'DELETE') {
+      cancelLogin(provider)
+      return json({ ok: true })
+    }
+    if (req.method === 'POST')
+      return json(
+        await startLogin(provider, () => {
+          // Idle runs still hold the old credentials; the next message starts them fresh.
+          const active = runners[provider]
+          for (const [id, s] of Object.entries(active.statuses())) {
+            if (s === 'running' || s === 'waiting') continue
+            if (provider === 'claude') runner.stop(id)
+            else codex.release(id)
+          }
+        }),
+      )
   }
 
   const image = url.pathname.match(/^\/api\/images\/([0-9a-f]{32})$/)

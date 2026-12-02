@@ -5,17 +5,22 @@ import type { Provider } from './types'
 type Listener = (event: ServerEvent) => void
 
 export type ServerEvent = { sessionId: string } & (
-  | { type: 'status'; status: RunStatus; error?: string; permissionMode?: PermissionMode; /** While in plan mode: the mode it returns to. */ afterPlan?: PermissionMode }
+  | { type: 'status'; status: RunStatus; error?: string; errorCode?: string; permissionMode?: PermissionMode; /** While in plan mode: the mode it returns to. */ afterPlan?: PermissionMode }
   | { type: 'message'; message: import('./types').HistoryMessage }
   | { type: 'delta'; text: string }
-  | { type: 'phase'; phase: Phase['kind']; tool?: string; since?: number }
+  | { type: 'phase'; phase: Phase['kind']; tool?: string; retry?: Phase['retry']; since?: number }
   | { type: 'approval'; approval: Approval }
   | { type: 'approval-done'; id: string }
   | { type: 'turn-end'; costUsd?: number; isError: boolean }
 )
 
-/** What a running agent is doing: thinking, running a tool (by name), or writing its reply. */
-export type Phase = { kind: 'thinking' | 'tool' | 'writing'; tool?: string }
+/** What a running agent is doing: thinking, running a tool (by name), writing its reply, or retrying a failed API call. */
+export type Phase = {
+  kind: 'thinking' | 'tool' | 'writing' | 'retrying'
+  tool?: string
+  /** The next try of a failed API call, of how many; `network` when no answer came at all. */
+  retry?: { attempt: number; max: number; network: boolean }
+}
 
 export type RunStatus = 'running' | 'waiting' | 'idle' | 'error'
 

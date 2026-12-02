@@ -13,6 +13,9 @@ import { OutputStrip } from './media/MediaCard'
 import { SessionCwd } from './media/shared'
 import { cn } from '@/lib/utils'
 import { ApprovalCard } from './ApprovalCard'
+import { ErrorCard } from './ErrorCard'
+import { pickFor } from './composer/pick'
+import { agentError, retryPrompt, syntheticError } from '@/lib/agentError'
 import { PlanCard } from './PlanCard'
 import { QuestionCard } from './QuestionCard'
 import { CompactSummary } from './CompactSummary'
@@ -132,6 +135,15 @@ function MessageOutputs({ message }: { message: HistoryMessage }) {
 }
 
 function Message({ message, results }: { message: HistoryMessage; results: Map<string, ToolResult> }) {
+  const failure = syntheticError(message)
+  // A past failure is history: one quiet line. The latest one is an ErrorCard below the list.
+  if (failure)
+    return (
+      <p className="flex items-baseline justify-center gap-1.5 px-6 py-1 text-center text-2xs text-ink-3">
+        <span className="size-1.5 shrink-0 translate-y-[-1px] rounded-full bg-error/70" aria-hidden />
+        <span className="min-w-0 truncate">{agentError(failure).detail}</span>
+      </p>
+    )
   const mine = message.type === 'user'
   const only = message.content.length === 1 ? message.content[0] : undefined
   if (mine && only?.type === 'text') {
@@ -247,15 +259,22 @@ export function SessionView({
   const [atBottom, setAtBottom] = useState(true)
   const { provider, live, history, all, results } = timeline
   const rows = useMemo(() => visibleMessages(all), [all])
+  const busy = live.status === 'running' || live.status === 'waiting'
+  // The turn's failure, when nothing has happened since: Claude's API error reply ends the list,
+  // or the run itself stopped (a crashed Claude run, a failed Codex turn).
+  const lastError = !busy && rows.length > 0 ? syntheticError(rows[rows.length - 1]) : undefined
+  const listed = lastError ? rows.slice(0, -1) : rows
+  const failure = lastError ?? (live.status === 'error' ? live.error : undefined)
+  const retry = useMemo(() => retryPrompt(rows, lastError ? rows.length - 1 : rows.length), [rows, lastError])
   // What the composer's model picker shows until a model is picked: Claude's last reply, Codex's thread model.
   const lastModel = provider === 'codex' ? session?.model : all.findLast((m) => m.type === 'assistant' && m.model && m.model !== '<synthetic>')?.model
 
   const virtualizer = useVirtualizer({
-    count: rows.length,
+    count: listed.length,
     getScrollElement: () => scrollRef.current,
     estimateSize: () => 64,
     overscan: 8,
-    getItemKey: (i) => rows[i].uuid,
+    getItemKey: (i) => listed[i].uuid,
   })
   const totalSize = virtualizer.getTotalSize()
 
@@ -299,7 +318,6 @@ export function SessionView({
     )
   }
 
-  const busy = live.status === 'running' || live.status === 'waiting'
   const liveElsewhere = session.livePid !== undefined && !busy
 
   return (
@@ -378,7 +396,7 @@ export function SessionView({
                   className="absolute inset-x-0"
                   style={{ transform: `translateY(${item.start}px)` }}
                 >
-                  <Message message={rows[item.index]} results={results} />
+                  <Message message={listed[item.index]} results={results} />
                 </div>
               ))}
             </div>
@@ -410,9 +428,22 @@ export function SessionView({
                 ),
               )}
             </AnimatePresence>
-            {live.status === 'error' && live.error && (
-              <p className="rounded-md bg-error/10 px-3 py-2 text-xs text-ink">{provider === 'codex' ? 'Codex' : 'Claude'} stopped: {live.error}</p>
-            )}
+            <AnimatePresence>
+              {failure && (
+                <ErrorCard
+                  key={failure}
+                  text={failure}
+                  code={lastError ? undefined : live.errorCode}
+                  provider={provider}
+                  prompt={retry}
+                  disabled={liveElsewhere}
+                  onRetry={() => {
+                    stick.current = true
+                    live.send(retry, pickFor(session.sessionId))
+                  }}
+                />
+              )}
+            </AnimatePresence>
           </div>
         </div>
 

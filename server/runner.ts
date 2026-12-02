@@ -51,6 +51,8 @@ export type ServerEvent =
       sessionId: string
       status: RunStatus
       error?: string
+      /** Codex's error code for a failed turn, when it gave one. */
+      errorCode?: string
       permissionMode?: PermissionMode
       /** While in plan mode: the mode the session returns to once the plan is approved. */
       afterPlan?: PermissionMode
@@ -58,7 +60,15 @@ export type ServerEvent =
   | { type: 'message'; sessionId: string; message: { uuid: string; type: 'user' | 'assistant'; model?: string; content: Block[] } }
   | { type: 'delta'; sessionId: string; text: string }
   /** What the agent is doing right now, for the working indicator: thinking, running a tool, or writing its reply. */
-  | { type: 'phase'; sessionId: string; phase: 'thinking' | 'tool' | 'writing'; tool?: string; /** When the turn started (ms), on replays. */ since?: number }
+  | {
+      type: 'phase'
+      sessionId: string
+      phase: 'thinking' | 'tool' | 'writing' | 'retrying'
+      tool?: string
+      /** An API call failed and will be retried: which try is next, of how many, and whether no answer came at all (connection). */ retry?: { attempt: number; max: number; network: boolean }
+      /** When the turn started (ms), on replays. */
+      since?: number
+    }
   | { type: 'approval'; sessionId: string; approval: Approval }
   | { type: 'approval-done'; sessionId: string; id: string }
   | { type: 'turn-end'; sessionId: string; costUsd?: number; isError: boolean }
@@ -235,6 +245,17 @@ export function createRunner(publish: (sessionId: string, event: ServerEvent) =>
       noteMode(sessionId, run.mode, msg.permissionMode)
       run.mode = msg.permissionMode
       publish(sessionId, { type: 'status', sessionId, status: run.status, error: run.error, ...modeFields(sessionId, run.mode) })
+      return
+    }
+
+    // The CLI retries failed API calls on its own (a lost connection, an overloaded API); say so instead of "Thinking".
+    if (msg.type === 'system' && msg.subtype === 'api_retry') {
+      publish(sessionId, {
+        type: 'phase',
+        sessionId,
+        phase: 'retrying',
+        retry: { attempt: msg.attempt, max: msg.max_retries, network: msg.error_status === null },
+      })
       return
     }
 
