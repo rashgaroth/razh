@@ -1,6 +1,8 @@
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { lazy, Suspense, useMemo, useState } from 'react'
+import IconSession from '~icons/solar/chat-round-dots-bold-duotone'
 import IconCollapse from '~icons/solar/panel-right-close-bold-duotone'
+import IconGit from '~icons/solar/git-branch-bold-duotone'
 import { Segmented } from '@/components/Segmented'
 import { sessionOutputs } from '@/lib/outputs'
 import { useTrashed } from '@/stores/trashed'
@@ -115,8 +117,8 @@ export function SupportPanel({
           }}
           label="Context view"
           options={[
-            { value: 'session', label: 'Session' },
-            { value: 'git', label: 'Git', badge: changes, badgeLabel: changes === 1 ? 'change' : 'changes' },
+            { value: 'session', label: 'Session', icon: IconSession, iconClass: 'text-unread' },
+            { value: 'git', label: 'Git', icon: IconGit, iconClass: 'text-plan', badge: changes, badgeLabel: changes === 1 ? 'change' : 'changes' },
           ]}
         />
         <span className="flex-1" />

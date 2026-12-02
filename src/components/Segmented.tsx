@@ -70,7 +70,7 @@ export function Segmented<T extends string>({
             role="radio"
             aria-checked={active}
             aria-label={
-              Icon ? o.label : o.badge ? `${o.label}, ${o.badge} ${o.badgeLabel ?? ''}`.trim() : o.dot ? `${o.label}, ${o.badgeLabel ?? o.dot}` : undefined
+              o.badge ? `${o.label}, ${o.badge} ${o.badgeLabel ?? ''}`.trim() : o.dot ? `${o.label}, ${o.badgeLabel ?? o.dot}` : Icon ? o.label : undefined
             }
             tabIndex={active ? 0 : -1}
             onClick={() => onChange(o.value)}

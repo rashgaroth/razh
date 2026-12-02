@@ -12,6 +12,8 @@ export type ServerEvent = { sessionId: string } & (
   | { type: 'approval'; approval: Approval }
   | { type: 'approval-done'; id: string }
   | { type: 'turn-end'; costUsd?: number; isError: boolean }
+  /** Remote Control on this session's run: its claude.ai link, or no url once off. */
+  | { type: 'remote'; url?: string }
 )
 
 /** What a running agent is doing: thinking, running a tool (by name), writing its reply, or retrying a failed API call. */

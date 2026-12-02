@@ -72,6 +72,8 @@ export type ServerEvent =
   | { type: 'approval'; sessionId: string; approval: Approval }
   | { type: 'approval-done'; sessionId: string; id: string }
   | { type: 'turn-end'; sessionId: string; costUsd?: number; isError: boolean }
+  /** Remote Control on this run: the claude.ai link a phone opens, or no url once it is off. */
+  | { type: 'remote'; sessionId: string; url?: string }
 
 export type Decision = {
   id: string
@@ -114,6 +116,16 @@ type Run = {
   effort: Effort | ''
   pending: Map<string, Pending>
   idleTimer?: ReturnType<typeof setTimeout>
+  /** The claude.ai link while Remote Control is on. */
+  remote?: string
+}
+
+/**
+ * `enableRemoteControl` ships in the SDK's runtime but not in its public types
+ * (0.3.x). It asks the CLI to register a Remote Control bridge for this run.
+ */
+type RemoteQuery = Query & {
+  enableRemoteControl?: (enabled: boolean, name?: string) => Promise<{ session_url?: string; connect_url?: string } | undefined>
 }
 
 /** Tells the agent how to put media in front of the user here; paths are what the app detects. */
@@ -233,7 +245,8 @@ export function createRunner(publish: (sessionId: string, event: ServerEvent) =>
     run.error = error
     publish(sessionId, { type: 'status', sessionId, status, error, ...modeFields(sessionId, run.mode) })
     clearTimeout(run.idleTimer)
-    if (status === 'idle') run.idleTimer = setTimeout(() => stop(sessionId), IDLE_MS)
+    // A run a phone is attached to stays up while idle; turning Remote Control off re-arms the timer.
+    if (status === 'idle' && !run.remote) run.idleTimer = setTimeout(() => stop(sessionId), IDLE_MS)
   }
 
   function forward(sessionId: string, run: Run, msg: SDKMessage) {
@@ -258,6 +271,9 @@ export function createRunner(publish: (sessionId: string, event: ServerEvent) =>
       })
       return
     }
+
+    // A turn sent from a phone over Remote Control starts without a send here.
+    if (run.remote && run.status === 'idle' && (msg.type === 'stream_event' || msg.type === 'assistant')) setStatus(sessionId, run, 'running')
 
     if (msg.type === 'stream_event') {
       const e = msg.event
@@ -375,10 +391,12 @@ export function createRunner(publish: (sessionId: string, event: ServerEvent) =>
         // A run stopped on purpose (or replaced by a restart) has nothing more to report.
         if (runs.get(sessionId) !== run) return
         runs.delete(sessionId)
+        remoteGone(sessionId, run)
         setStatus(sessionId, run, 'idle')
       } catch (err) {
         if (runs.get(sessionId) !== run) return
         runs.delete(sessionId)
+        remoteGone(sessionId, run)
         setStatus(sessionId, run, 'error', err instanceof Error ? err.message : String(err))
       }
     })()
@@ -499,6 +517,41 @@ export function createRunner(publish: (sessionId: string, event: ServerEvent) =>
     if (run.pending.size === 0) setStatus(sessionId, run, 'running')
   }
 
+  /**
+   * Turns Remote Control on or off for a Claude session. On needs a run, so an
+   * idle session is resumed first (no turn starts). Returns the claude.ai link.
+   */
+  async function remoteControl(sessionId: string, enabled: boolean, name?: string) {
+    if (!enabled) {
+      const run = runs.get(sessionId)
+      if (!run?.remote) return undefined
+      await (run.q as RemoteQuery).enableRemoteControl?.(false)
+      remoteGone(sessionId, run)
+      if (run.status === 'idle') setStatus(sessionId, run, 'idle')
+      return undefined
+    }
+    const fresh = !runs.has(sessionId)
+    const run = await ensureRun(sessionId)
+    // A run resumed only for this has no turn to wait on.
+    if (fresh) setStatus(sessionId, run, 'idle')
+    if (run.remote) return run.remote
+    const enable = (run.q as RemoteQuery).enableRemoteControl
+    if (!enable) throw new Error('This Claude Code version cannot start Remote Control from RAZH.')
+    const res = await enable.call(run.q, true, name)
+    const url = res?.session_url ?? res?.connect_url
+    if (!url) throw new Error('Remote Control started without a link.')
+    run.remote = url
+    clearTimeout(run.idleTimer)
+    publish(sessionId, { type: 'remote', sessionId, url })
+    return url
+  }
+
+  function remoteGone(sessionId: string, run: Run) {
+    if (!run.remote) return
+    run.remote = undefined
+    publish(sessionId, { type: 'remote', sessionId })
+  }
+
   async function interrupt(sessionId: string) {
     await runs.get(sessionId)?.q.interrupt()
   }
@@ -511,6 +564,7 @@ export function createRunner(publish: (sessionId: string, event: ServerEvent) =>
     run.close()
     run.q.close()
     runs.delete(sessionId)
+    remoteGone(sessionId, run)
   }
 
   /** Current state for a client that just subscribed (e.g. after a reload). */
@@ -523,6 +577,7 @@ export function createRunner(publish: (sessionId: string, event: ServerEvent) =>
     }
     return [
       { type: 'status', sessionId, status: run.status, error: run.error, ...modeFields(sessionId, run.mode) },
+      ...(run.remote ? [{ type: 'remote' as const, sessionId, url: run.remote }] : []),
       ...[...run.pending.values()].map(({ resolve: _r, suggestions: _s, ...approval }) => ({
         type: 'approval' as const,
         sessionId,
@@ -547,5 +602,5 @@ export function createRunner(publish: (sessionId: string, event: ServerEvent) =>
     return runs.get(sessionId)?.q
   }
 
-  return { send, setMode, commands, decide, interrupt, stop, snapshot, statuses, flags, liveQuery }
+  return { send, setMode, commands, decide, interrupt, stop, snapshot, statuses, flags, liveQuery, remoteControl }
 }

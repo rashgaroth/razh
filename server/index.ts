@@ -3,7 +3,7 @@ import { isAbsolute, join } from 'node:path'
 import { renameSession, type PermissionMode } from '@anthropic-ai/claude-agent-sdk'
 import type { ServerWebSocket } from 'bun'
 import { statSync } from 'node:fs'
-import { complete, findFiles, listDir, places, setPinned, supportedCommands, supportedModels } from './fs'
+import { chooseFolder, complete, findFiles, listDir, places, setPinned, supportedCommands, supportedModels } from './fs'
 import { createCodexRpc } from './codex/rpc'
 import { createCodexRunner, type Mode as CodexMode } from './codex/runner'
 import { createCodexThreads } from './codex/threads'
@@ -132,6 +132,12 @@ const codexThreads = createCodexThreads(codexRpc)
 const limits = createLimits(codexRpc)
 const runners = { claude: runner, codex }
 
+// The dev runner (server/dev.ts) asks before it restarts, so a turn in progress or a question waiting on the user is not cut off.
+process.on('message', () => {
+  const busy = Object.values({ ...runner.statuses(), ...codex.statuses() }).filter((s) => s === 'running' || s === 'waiting').length
+  process.send?.({ busy })
+})
+
 async function api(req: Request, url: URL): Promise<Response> {
   if (req.method === 'GET' && url.pathname === '/api/session') {
     // Same-origin bootstrap call from the dev server; issues the token cookie.
@@ -175,6 +181,20 @@ async function api(req: Request, url: URL): Promise<Response> {
       return json(await resetSession(sessionId))
     } catch (err) {
       return json({ error: err instanceof Error ? err.message : String(err) }, 404)
+    }
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/sessions/remote') {
+    const body = (await req.json().catch(() => null)) as { sessionId?: unknown; enabled?: unknown; name?: unknown } | null
+    const sessionId = body?.sessionId
+    if (typeof sessionId !== 'string' || !UUID.test(sessionId) || typeof body?.enabled !== 'boolean') return json({ error: 'Invalid request.' }, 400)
+    // A terminal holding the session would be a second writer next to the run Remote Control needs.
+    if (body.enabled && (await isLiveElsewhere(sessionId))) return json({ error: 'It is open in a terminal; close it there first.' }, 409)
+    const name = typeof body.name === 'string' ? body.name.replace(/\s+/g, ' ').trim().slice(0, 80) || undefined : undefined
+    try {
+      return json({ url: await runner.remoteControl(sessionId, body.enabled, name) })
+    } catch (err) {
+      return json({ error: err instanceof Error ? err.message : String(err) }, 502)
     }
   }
 
@@ -446,6 +466,15 @@ async function api(req: Request, url: URL): Promise<Response> {
       return json(await listDir(url.searchParams.get('path') ?? '~'))
     } catch {
       return json({ error: 'Folder not found.' }, 404)
+    }
+  }
+  if (req.method === 'POST' && url.pathname === '/api/fs/choose') {
+    const body = (await req.json().catch(() => null)) as { start?: unknown } | null
+    try {
+      const path = await chooseFolder(typeof body?.start === 'string' ? body.start : undefined)
+      return json(path ? { path } : { cancelled: true })
+    } catch (err) {
+      return json({ error: err instanceof Error ? err.message : String(err) }, 500)
     }
   }
   if (req.method === 'POST' && url.pathname === '/api/fs/pin') {

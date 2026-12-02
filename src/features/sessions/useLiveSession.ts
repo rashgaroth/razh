@@ -23,6 +23,8 @@ type LiveState = {
   /** What the running turn is doing, and since when the turn has run (ms). */
   phase?: Phase
   since?: number
+  /** The claude.ai link while Remote Control is on. */
+  remote?: string
 }
 
 export type { Attached } from '@/lib/ws'
@@ -115,6 +117,9 @@ export function useLiveSession(sessionId: string | undefined, provider: Provider
           break
         case 'turn-end':
           setState((s) => ({ ...s, lastCost: e.costUsd }))
+          break
+        case 'remote':
+          setState((s) => ({ ...s, remote: e.url }))
           break
       }
     })

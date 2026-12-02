@@ -28,6 +28,7 @@ import { Composer } from './Composer'
 import { Markdown } from './Markdown'
 import { DocumentChip, ImageChip, ImageChips, type ChatImage } from './ImageChips'
 import { ProviderIcon } from './ProviderIcon'
+import { RemoteControl } from './RemoteControl'
 import { SessionTitle } from './SessionTitle'
 import { StatusDot } from './SessionList'
 import { SessionCost } from '@/features/analytics/SessionCost'
@@ -412,6 +413,20 @@ export function SessionView({
           {meter}
           <SessionCost sessionId={session.sessionId} provider={provider} turnKey={live.lastCost} />
         </div>
+        {provider === 'claude' && (
+          <RemoteControl
+            sessionId={session.sessionId}
+            name={session.summary}
+            url={live.remote}
+            disabled={
+              liveElsewhere
+                ? 'Open in a terminal; close it there to use Remote Control'
+                : getPending(session.sessionId) && rows.length === 0
+                  ? 'Send the first message, then continue on your phone'
+                  : undefined
+            }
+          />
+        )}
         {headerEnd}
       </header>
 

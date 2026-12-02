@@ -60,6 +60,30 @@ export async function complete(input: string) {
   }
 }
 
+/**
+ * The macOS folder dialog, brought in front of the browser and opened at `start`
+ * (home if missing). Undefined when the user cancels; throws on any other failure.
+ * The start path travels as an argument, never inside the script.
+ */
+export async function chooseFolder(start?: string) {
+  const at = start && existsSync(expand(start)) ? expand(start) : HOME
+  const proc = Bun.spawn(
+    [
+      'osascript',
+      '-e', 'on run argv',
+      '-e', 'activate',
+      '-e', 'return POSIX path of (choose folder with prompt "Folder for the new session" default location (POSIX file (item 1 of argv)))',
+      '-e', 'end run',
+      at,
+    ],
+    { stdout: 'pipe', stderr: 'pipe' },
+  )
+  const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited])
+  if (code === 0) return out.trim().replace(/(.)\/$/, '$1')
+  if (err.includes('-128')) return undefined
+  throw new Error(err.trim().split('\n').pop() || 'The folder dialog did not open.')
+}
+
 async function readPinned(): Promise<string[]> {
   try {
     const list = JSON.parse(await readFile(PINNED_FILE, 'utf8'))

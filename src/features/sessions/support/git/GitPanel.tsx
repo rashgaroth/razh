@@ -4,6 +4,9 @@ import IconDown from '~icons/solar/alt-arrow-down-bold-duotone'
 import IconPull from '~icons/solar/cloud-download-bold-duotone'
 import IconPush from '~icons/solar/cloud-upload-bold-duotone'
 import IconFolderGit from '~icons/solar/folder-git-bold-duotone'
+import IconChanges from '~icons/solar/git-diff-bold-duotone'
+import IconHistory from '~icons/solar/history-bold-duotone'
+import IconActions from '~icons/solar/rocket-2-bold-duotone'
 import IconFetch from '~icons/solar/refresh-bold-duotone'
 import { Segmented } from '@/components/Segmented'
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
@@ -96,9 +99,9 @@ function Repository({ repo, repos, live, provider, onPick }: { repo: Repo; repos
           label="Git view"
           className="flex w-full [&>button]:flex-1"
           options={[
-            { value: 'changes', label: changes ? `Changes ${changes}` : 'Changes' },
-            { value: 'history', label: 'History' },
-            { value: 'actions', label: 'Actions', ...runDot },
+            { value: 'changes', label: 'Changes', icon: IconChanges, iconClass: 'text-diff-mod', badge: changes, badgeLabel: changes === 1 ? 'change' : 'changes' },
+            { value: 'history', label: 'History', icon: IconHistory, iconClass: 'text-mode-edit' },
+            { value: 'actions', label: 'Actions', icon: IconActions, iconClass: 'text-running', ...runDot },
           ]}
         />
       </div>

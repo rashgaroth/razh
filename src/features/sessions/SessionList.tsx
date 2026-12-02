@@ -15,11 +15,12 @@ import { Segmented, type SegmentOption } from '@/components/Segmented'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { api } from '@/lib/api'
 import { projectName, timeAgo } from '@/lib/format'
-import { pendingRow, usePendingSessions } from '@/features/new-session/pending'
+import { getPending, pendingRow, usePendingSessions } from '@/features/new-session/pending'
 import { PROVIDER_LABEL, type Provider, type SessionRow } from '@/lib/types'
 import { isUnread, markRead, markUnread, useSeen } from '@/lib/unread'
 import { cn } from '@/lib/utils'
 import { listen, type RunStatus } from '@/lib/ws'
+import { NewSessionMenu } from './NewSessionMenu'
 import { ProviderIcon } from './ProviderIcon'
 import { GroupMenu, SessionMenu, type ManageAction } from './SessionMenu'
 
@@ -230,16 +231,24 @@ export function SessionList({ selected, onSelect }: { selected?: string; onSelec
 
   return (
     <div className="flex h-full flex-col">
-      <label className="group mx-3 mt-3 mb-2 flex h-8 items-center gap-2 rounded-md bg-paper-2 px-2.5 text-ink-3 ring-ink-3/0 transition-[box-shadow] duration-150 focus-within:ring-1 focus-within:ring-ink-3/40">
-        <IconSearch className="size-3.5 shrink-0 transition-colors duration-150 group-focus-within:text-ink" />
-        <input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search sessions"
-          aria-label="Search sessions"
-          className="w-full bg-transparent text-xs text-ink outline-none placeholder:text-ink-3"
+      <div className="mx-3 mt-3 mb-2 flex items-center gap-1.5">
+        <label className="group flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md bg-paper-2 px-2.5 text-ink-3 ring-ink-3/0 transition-[box-shadow] duration-150 focus-within:ring-1 focus-within:ring-ink-3/40">
+          <IconSearch className="size-3.5 shrink-0 transition-colors duration-150 group-focus-within:text-ink" />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search sessions"
+            aria-label="Search sessions"
+            className="w-full bg-transparent text-xs text-ink outline-none placeholder:text-ink-3"
+          />
+        </label>
+        <NewSessionMenu
+          sessions={sessions.data ?? []}
+          currentCwd={openRow?.cwd ?? getPending(selected)?.cwd}
+          onOpen={onSelect}
+          onNotice={announce}
         />
-      </label>
+      </div>
 
       <Segmented
         label="Show sessions from"
