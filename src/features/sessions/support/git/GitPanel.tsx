@@ -178,24 +178,34 @@ function SyncButton({ status, running, busy, run }: { status?: GitStatus; runnin
   const shown = running && running in ICON ? running : p.action
   const Icon = ICON[shown]
   const spinning = !!running && running in ICON
+  // Commits waiting to go up (or a branch to publish): the button turns blue, the one interactive hue.
+  const ready = usable && shown === 'push'
 
   return (
-    <div className="squircle flex h-8 shrink-0 overflow-hidden rounded-md bg-paper-2 text-xs">
+    <div
+      className={cn(
+        'squircle flex h-8 shrink-0 overflow-hidden rounded-md text-xs transition-colors duration-200 ease-out',
+        ready ? 'bg-link text-paper' : 'bg-paper-2',
+      )}
+    >
       <button
         type="button"
         disabled={!usable || busy}
         onClick={() => run(p.action)}
-        className="pressable flex items-center gap-1.5 pr-2 pl-2.5 font-medium transition-colors duration-150 hover:bg-paper-3 disabled:opacity-60 disabled:hover:bg-transparent"
+        className={cn(
+          'pressable flex items-center gap-1.5 pr-2 pl-2.5 font-medium transition-colors duration-150 disabled:opacity-60 disabled:hover:bg-transparent',
+          ready ? 'hover:bg-ink/10' : 'hover:bg-paper-3',
+        )}
       >
         <motion.span
           className="grid"
           animate={spinning && shown === 'fetch' ? { rotate: 360 } : { rotate: 0 }}
           transition={spinning && shown === 'fetch' ? { repeat: Infinity, duration: 0.8, ease: 'linear' } : { duration: 0 }}
         >
-          <Icon className={cn('size-3.5 text-ink-3', spinning && shown !== 'fetch' && 'animate-pulse')} />
+          <Icon className={cn('size-3.5', ready ? 'text-paper' : 'text-ink-3', spinning && shown !== 'fetch' && 'animate-pulse')} />
         </motion.span>
         <span className="max-w-32 truncate">{spinning ? `${{ fetch: 'Fetching', pull: 'Pulling', push: 'Pushing' }[shown]}…` : p.label}</span>
-        {!spinning && p.count && <span className="text-2xs text-ink-3 tabular">{p.count}</span>}
+        {!spinning && p.count && <span className={cn('text-2xs tabular', ready ? 'text-paper/80' : 'text-ink-3')}>{p.count}</span>}
       </button>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
@@ -203,7 +213,12 @@ function SyncButton({ status, running, busy, run }: { status?: GitStatus; runnin
             type="button"
             disabled={!usable || busy}
             aria-label="More sync actions"
-            className="pressable grid w-6 place-items-center border-l border-hairline text-ink-3 transition-colors duration-150 hover:bg-paper-3 hover:text-ink disabled:opacity-60 disabled:hover:bg-transparent data-[state=open]:bg-paper-3"
+            className={cn(
+              'pressable grid w-6 place-items-center border-l transition-colors duration-150 disabled:opacity-60 disabled:hover:bg-transparent',
+              ready
+                ? 'border-paper/25 text-paper/80 hover:bg-ink/10 hover:text-paper data-[state=open]:bg-ink/10'
+                : 'border-hairline text-ink-3 hover:bg-paper-3 hover:text-ink data-[state=open]:bg-paper-3',
+            )}
           >
             <IconDown className="size-3" />
           </button>
