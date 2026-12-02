@@ -16,6 +16,7 @@ import { useTrashed } from '@/stores/trashed'
 import { MediaCard } from '../media/MediaCard'
 import { ease, fileUrl, formatSize, useFileInfo } from '../media/shared'
 import { Box } from './Box'
+import { HUE } from './hue'
 
 const ICONS: Record<MediaKind, typeof IconImage> = { image: IconImage, video: IconVideo, audio: IconAudio, pdf: IconPdf }
 const LABEL: Record<MediaKind, string> = { image: 'Image', video: 'Video', audio: 'Audio', pdf: 'PDF' }
@@ -114,7 +115,7 @@ function Row({ output, cwd, open, onToggle }: { output: Output; cwd?: string; op
 export function OutputBox({ outputs, cwd }: { outputs: Output[]; cwd?: string }) {
   const [openPath, setOpenPath] = useState<string>()
   return (
-    <Box icon={IconOutput} title="Output" meta={`${outputs.length} ${outputs.length === 1 ? 'file' : 'files'}`}>
+    <Box icon={IconOutput} hue={HUE.output} title="Output" meta={`${outputs.length} ${outputs.length === 1 ? 'file' : 'files'}`}>
       <ul className="py-1">
         <AnimatePresence initial={false}>
           {outputs.map((o) => (

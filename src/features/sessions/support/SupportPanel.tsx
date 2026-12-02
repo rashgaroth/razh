@@ -1,16 +1,19 @@
-import { useQueries } from '@tanstack/react-query'
+import { useQueries, useQuery } from '@tanstack/react-query'
 import { lazy, Suspense, useMemo, useState } from 'react'
 import IconCollapse from '~icons/solar/panel-right-close-bold-duotone'
 import { Segmented } from '@/components/Segmented'
 import { sessionOutputs } from '@/lib/outputs'
 import { useTrashed } from '@/stores/trashed'
-import { fileTouches, latestThinking } from '@/lib/support'
+import { fileTouches, latestPlan, latestThinking, loadedSkills } from '@/lib/support'
+import { api } from '@/lib/api'
 import type { Block, HistoryMessage, SessionRow } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import type { Timeline } from '../useSessionTimeline'
 import { ArtifactsBox } from './ArtifactsBox'
 import { fileInfoQuery } from '../media/shared'
 import { OutputBox } from './OutputBox'
+import { PlanBox } from './PlanBox'
+import { SkillsBox } from './SkillsBox'
 import { ShellBox } from './ShellBox'
 import { ThinkingBox } from './ThinkingBox'
 import { useSessionContext } from './useSessionContext'
@@ -65,6 +68,18 @@ export function SupportPanel({
   const showShell = pending.length > 0 || shellList.some((s) => s.status === 'running') || (sessionLive && shellList.length > 0)
   const artifacts = context.data?.artifacts ?? []
   const thinking = latestThinking(all)
+  const plan = useMemo(() => latestPlan(all, results), [all, results])
+  // Typed slash commands count as skills unless the CLI lists them as built-in (shares the composer's cache).
+  const commands = useQuery({
+    queryKey: ['commands', session?.cwd],
+    queryFn: () => api<{ name: string; builtin?: boolean }[]>(`/api/commands?sessionId=${session?.sessionId}&cwd=${encodeURIComponent(session!.cwd!)}`),
+    enabled: session?.provider === 'claude' && !!session.cwd,
+    staleTime: 5 * 60_000,
+  })
+  const skills = useMemo(() => {
+    const custom = new Set((commands.data ?? []).filter((c) => !c.builtin).map((c) => c.name))
+    return loadedSkills(all, (name) => custom.has(name))
+  }, [all, commands.data])
   const touches = fileTouches(all, results)
   // Files moved to the Trash from the Output box leave it for good.
   const trashed = useTrashed((s) => s.paths)
@@ -76,7 +91,7 @@ export function SupportPanel({
   // Only files that open: a local one shows once it is known to exist, so a gone file never lists as Missing.
   const infos = useQueries({ queries: mentioned.map(fileInfoQuery) })
   const outputs = mentioned.filter((o, i) => o.remote || infos[i].data?.exists === true)
-  const empty = !showShell && outputs.length === 0 && artifacts.length === 0 && !thinking && touches.length === 0
+  const empty = !showShell && !plan && skills.length === 0 && outputs.length === 0 && artifacts.length === 0 && !thinking && touches.length === 0
 
   return (
     <aside
@@ -117,10 +132,12 @@ export function SupportPanel({
       ) : (
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
           {!session || empty ? (
-            <p className="px-1 py-2 text-xs text-ink-3">Shells, output, artifacts, thinking and code changes show up here as the session works.</p>
+            <p className="px-1 py-2 text-xs text-ink-3">Shells, plans, skills, output, artifacts, thinking and code changes show up here as the session works.</p>
           ) : (
             <>
               {showShell && <ShellBox shells={shellList} pending={pending} />}
+              {plan && <PlanBox plan={plan} />}
+              {skills.length > 0 && <SkillsBox skills={skills} />}
               {outputs.length > 0 && <OutputBox outputs={outputs} cwd={session.cwd} />}
               {artifacts.length > 0 && <ArtifactsBox artifacts={artifacts} />}
               {thinking && <ThinkingBox thinking={thinking} fallbackModel={session.model} />}

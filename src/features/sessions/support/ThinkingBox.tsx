@@ -6,6 +6,7 @@ import type { Thinking } from '@/lib/support'
 import { cn } from '@/lib/utils'
 import { Markdown } from '../Markdown'
 import { Box } from './Box'
+import { HUE } from './hue'
 
 const ease = [0.23, 1, 0.32, 1] as const
 /** Folded height of the body; longer thinking fades out until opened. */
@@ -20,6 +21,7 @@ export function ThinkingBox({ thinking, fallbackModel }: { thinking: Thinking; f
   return (
     <Box
       icon={IconThinking}
+      hue={HUE.thinking}
       title="Thinking"
       meta={thinking.latest ? 'Latest turn' : 'Earlier turn'}
       end={model && <span className="rounded-full bg-paper-2 px-2 py-0.5 text-2xs font-medium text-ink-2">{modelName(model)}</span>}

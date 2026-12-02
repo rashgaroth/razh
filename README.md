@@ -94,9 +94,11 @@ The folder picker lists directory names only and never reads file contents. Medi
 The sessions view has a third column beside the chat. It stacks one box per kind of context, and a box with nothing to show is not drawn:
 
 - **Shell**: background commands the agent started (`Bash` with `run_in_background`), their status and live output, plus the foreground command it is waiting on. Claude only; output files are read only from `/tmp/claude-*/…/tasks/*.output` paths named in the session's own transcript.
+- **Plan**: Claude's latest plan, either the draft it is writing in plan mode (`~/.claude/plans/*.md`, rebuilt from its Write and Edit calls) or the one it sent for review, marked Drafting, Waiting for review, Approved or Sent back. A long plan is folded; "Show the whole plan" opens it in a dialog.
+- **Skills**: skills already loaded into the session (by the agent's Skill tool or a slash command you ran), so you know not to ask again.
 - **Artifacts**: claude.ai artifacts the session published, opening in a new tab. Read from the whole transcript, so artifacts from before a compaction still show.
 - **Thinking**: the latest non-empty thinking and the model that wrote it.
-- **Code changes**: every file edited, with line counts; a row opens its diffs.
+- **Code changes**: the five most recent files edited, with line counts; a row opens its diffs, and "Show all" opens every file in a dialog.
 
 `GET /api/sessions/:id/context` returns the shells and artifacts; the rest comes from the session's messages. Sessions open in a terminal reload when their transcript changes (checked with the 10 s session poll).
 

@@ -1,13 +1,14 @@
 import IconArtifact from '~icons/solar/documents-bold-duotone'
 import IconOpen from '~icons/solar/square-top-down-bold-duotone'
 import { Box } from './Box'
+import { HUE } from './hue'
 
 export type Artifact = { url: string; title: string }
 
 /** Artifacts the session published; each row opens the artifact in a new tab. */
 export function ArtifactsBox({ artifacts }: { artifacts: Artifact[] }) {
   return (
-    <Box icon={IconArtifact} title="Artifacts" meta={artifacts.length}>
+    <Box icon={IconArtifact} hue={HUE.artifacts} title="Artifacts" meta={artifacts.length}>
       <ul className="py-1">
         {artifacts.map((a) => (
           <li key={a.url}>

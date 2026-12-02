@@ -7,6 +7,7 @@ import type { Block } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { Terminal } from '../Terminal'
 import { Box } from './Box'
+import { HUE } from './hue'
 
 type ToolUse = Extract<Block, { type: 'tool_use' }>
 
@@ -112,7 +113,7 @@ export function ShellBox({ shells, pending }: { shells: Shell[]; pending: ToolUs
   const toggle = (id: string) => setOpenId(open === id ? '' : id)
 
   return (
-    <Box icon={IconShell} title="Shell" meta={running.length + pending.length > 0 ? `${running.length + pending.length} running` : 'Nothing running'}>
+    <Box icon={IconShell} hue={HUE.shell} title="Shell" meta={running.length + pending.length > 0 ? `${running.length + pending.length} running` : 'Nothing running'}>
       <ul className="py-1">
         {pending.map((b) => (
           <Row

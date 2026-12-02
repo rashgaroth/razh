@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { fileTouches, latestThinking } from './support'
+import { fileTouches, latestPlan, latestThinking, loadedSkills } from './support'
 import type { Block, HistoryMessage } from './types'
 
 type ToolResult = Extract<Block, { type: 'tool_result' }>
@@ -37,4 +37,35 @@ test('fileTouches groups edits by file, newest first, and splits Codex changes',
     ['/a.ts', ['e1', 'e2'], 1],
   ])
   expect((touches[0].calls[1].input.changes as unknown[]).length).toBe(1)
+})
+
+test('latestPlan follows the plan file while drafting, then the review and its outcome', () => {
+  const path = '/Users/x/.claude/plans/plan.md'
+  const draft = [use('w', 'Write', { file_path: path, content: '# Plan\n\nStep one' }), use('e', 'Edit', { file_path: path, old_string: 'one', new_string: 'two' })]
+  expect(latestPlan(draft, results([]))).toEqual({ text: '# Plan\n\nStep two', state: 'draft', path })
+  const review = [...draft, use('p', 'ExitPlanMode', { plan: '# Plan\n\nFinal', planFilePath: path })]
+  expect(latestPlan(review, results([]))?.state).toBe('review')
+  expect(latestPlan(review, results([['p', 'ok']]))).toEqual({ text: '# Plan\n\nFinal', state: 'approved', path })
+  expect(latestPlan(review, results([['p', 'no', true]]))?.state).toBe('revising')
+  expect(latestPlan([use('w', 'Write', { file_path: '/repo/notes.md', content: 'x' })], results([]))).toBeUndefined()
+})
+
+test('loadedSkills lists Skill tool calls and typed skill commands, once each', () => {
+  const typed = (uuid: string, name: string): HistoryMessage => ({
+    uuid,
+    type: 'user',
+    content: [{ type: 'text', text: `<command-message>${name}</command-message>\n<command-name>/${name}</command-name>` }],
+  })
+  const messages = [
+    use('s1', 'Skill', { skill: 'impeccable' }),
+    typed('u1', 'clear'),
+    typed('u2', 'field-notes'),
+    use('s2', 'Skill', { skill: 'emil-design-eng' }),
+    use('s3', 'Skill', { skill: 'impeccable' }),
+  ]
+  expect(loadedSkills(messages, (n) => n !== 'clear')).toEqual([
+    { name: 'impeccable', by: 'agent', times: 2 },
+    { name: 'field-notes', by: 'you', times: 1 },
+    { name: 'emil-design-eng', by: 'agent', times: 1 },
+  ])
 })
