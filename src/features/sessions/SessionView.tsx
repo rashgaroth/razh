@@ -4,6 +4,7 @@ import { useVirtualizer } from '@tanstack/react-virtual'
 import { AnimatePresence, motion } from 'motion/react'
 import { use, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import IconDown from '~icons/solar/alt-arrow-down-bold-duotone'
+import IconUp from '~icons/solar/alt-arrow-up-bold-duotone'
 import IconChat from '~icons/solar/chat-round-dots-bold-duotone'
 import { shortPath, timeAgo } from '@/lib/format'
 import type { Block, HistoryMessage, SessionRow } from '@/lib/types'
@@ -34,6 +35,8 @@ import { addPending, getPending, takeNewSession, takePrompt } from '@/features/n
 import type { Timeline } from './useSessionTimeline'
 
 const ease = [0.23, 1, 0.32, 1] as const
+/** The chat scroller's top padding (`py-3`), where the message rows begin. */
+const LIST_TOP = 12
 
 type ToolResult = Extract<Block, { type: 'tool_result' }>
 
@@ -124,6 +127,15 @@ function Thinking({ text }: { text: string }) {
 /** Lines the CLI writes into the transcript itself, such as "[Request interrupted by user]". */
 const SYSTEM_NOTE = /^\[[^\]]{3,80}\]$/
 
+/** The text of a prompt the user typed, or undefined for commands, notes and summaries. */
+function promptText(m: HistoryMessage) {
+  if (m.type !== 'user') return
+  const raw = m.content.find((b) => b.type === 'text')?.text
+  const cli = raw ? cliText(raw) : null
+  if (cli?.kind !== 'text' || SYSTEM_NOTE.test(cli.text) || /^This session is being continued from a previous conversation/.test(cli.text)) return
+  return cli.text
+}
+
 /** Media the assistant names in this message, shown under its text. */
 function MessageOutputs({ message }: { message: HistoryMessage }) {
   const cwd = use(SessionCwd)
@@ -134,7 +146,7 @@ function MessageOutputs({ message }: { message: HistoryMessage }) {
   return <OutputStrip outputs={outputs} />
 }
 
-function Message({ message, results }: { message: HistoryMessage; results: Map<string, ToolResult> }) {
+function Message({ message, results, flash }: { message: HistoryMessage; results: Map<string, ToolResult>; /** Just jumped to: the bubble lights up briefly. */ flash?: boolean }) {
   const failure = syntheticError(message)
   // A past failure is history: one quiet line. The latest one is an ErrorCard below the list.
   if (failure)
@@ -178,7 +190,13 @@ function Message({ message, results }: { message: HistoryMessage; results: Map<s
   const images = imagesOf(message.content)
   return (
     <div className={cn('flex px-6', toolsOnly ? 'py-0' : 'py-2', mine && 'justify-end')}>
-      <div className={cn('min-w-0', mine ? 'max-w-[72ch] rounded-lg bg-paper-2 px-3 py-2' : 'w-full max-w-[80ch]')}>
+      <div
+        className={cn(
+          'min-w-0',
+          mine ? 'max-w-[72ch] rounded-lg bg-paper-2 px-3 py-2 transition-colors duration-700 ease-out' : 'w-full max-w-[80ch]',
+          mine && flash && 'bg-paper-3 duration-150',
+        )}
+      >
         {message.content.map((block, i) => {
           if (block.type === 'text' && block.text.trim())
             return mine ? (
@@ -278,6 +296,25 @@ export function SessionView({
   })
   const totalSize = virtualizer.getTotalSize()
 
+  // The latest prompt, pinned over the top of the chat while it is out of view, so the context is one glance away.
+  const promptAt = useMemo(() => listed.findLastIndex((m) => promptText(m) !== undefined), [listed])
+  const [pin, setPin] = useState<'above' | 'below' | null>(null)
+  const [flashId, setFlashId] = useState<string>()
+  function placePin(el: HTMLElement) {
+    const item = promptAt >= 0 ? virtualizer.measurementsCache[promptAt] : undefined
+    // Rows start below the scroller's 12px top padding; "above" once the bubble is mostly behind the pin.
+    const top = el.scrollTop - LIST_TOP
+    setPin(!item ? null : item.end < top + 24 ? 'above' : item.start > top + el.clientHeight ? 'below' : null)
+  }
+  function jumpToPrompt() {
+    if (promptAt < 0) return
+    stick.current = false
+    virtualizer.scrollToIndex(promptAt, { align: 'start', behavior: 'smooth' })
+    const id = listed[promptAt].uuid
+    setFlashId(id)
+    setTimeout(() => setFlashId((v) => (v === id ? undefined : v)), 900)
+  }
+
   // A session created on the New session page sends its first prompt from here,
   // so this view is subscribed before the first event streams in.
   const { send } = live
@@ -306,6 +343,12 @@ export function SessionView({
     const el = scrollRef.current
     if (el && stick.current) el.scrollTop = el.scrollHeight
   }, [totalSize, live.draft, live.approvals.length, live.status])
+
+  // A new prompt, rows being measured or another session can move the latest prompt in or out of view.
+  useEffect(() => {
+    if (scrollRef.current) placePin(scrollRef.current)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [promptAt, totalSize, session?.sessionId])
 
   if (!session) {
     return (
@@ -382,6 +425,7 @@ export function SessionView({
             const bottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80
             stick.current = bottom
             setAtBottom(bottom)
+            placePin(el)
           }}
         >
           {history.isPending && <p className="px-6 py-4 text-xs text-ink-3">Loading history…</p>}
@@ -396,7 +440,7 @@ export function SessionView({
                   className="absolute inset-x-0"
                   style={{ transform: `translateY(${item.start}px)` }}
                 >
-                  <Message message={listed[item.index]} results={results} />
+                  <Message message={listed[item.index]} results={results} flash={listed[item.index].uuid === flashId} />
                 </div>
               ))}
             </div>
@@ -446,6 +490,33 @@ export function SessionView({
             </AnimatePresence>
           </div>
         </div>
+
+        <AnimatePresence>
+          {pin && promptAt >= 0 && (
+            <motion.div
+              key="pin"
+              initial={{ opacity: 0, transform: 'translateY(-4px)' }}
+              animate={{ opacity: 1, transform: 'translateY(0px)' }}
+              exit={{ opacity: 0, transition: { duration: 0.1 } }}
+              transition={{ duration: 0.16, ease }}
+              className="scroll-rise pointer-events-none absolute inset-x-0 top-0 z-10 flex justify-end px-6 pt-2 pb-6"
+            >
+              <button
+                type="button"
+                onClick={jumpToPrompt}
+                aria-label={`Jump to your last message: ${promptText(listed[promptAt])}`}
+                className="squircle pressable pointer-events-auto flex max-w-[72ch] min-w-0 items-start gap-2 rounded-lg bg-paper-2 px-3 py-2 text-left ring-1 ring-hairline transition-colors duration-150 hover:bg-paper-3"
+              >
+                <span className="line-clamp-2 min-w-0 text-xs break-words text-ink-2">{promptText(listed[promptAt])?.replace(/\s+/g, ' ')}</span>
+                {pin === 'above' ? (
+                  <IconUp className="mt-px size-3.5 shrink-0 text-ink-3" aria-hidden />
+                ) : (
+                  <IconDown className="mt-px size-3.5 shrink-0 text-ink-3" aria-hidden />
+                )}
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/*
           Content sinks into the page at the bottom edge instead of being cut off.

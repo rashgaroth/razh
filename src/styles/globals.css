@@ -426,6 +426,16 @@
  * Bottom edge of the chat scroll area: an eased paper gradient (more stops than
  * a straight fade, so it does not band) that the content sinks into.
  */
+/* The same fade at the top edge, behind the pinned prompt. */
+.scroll-rise {
+  background: linear-gradient(
+    to bottom,
+    var(--paper) 0%,
+    color-mix(in oklch, var(--paper) 86%, transparent) 55%,
+    transparent 100%
+  );
+}
+
 .scroll-sink {
   background: linear-gradient(
     to top,
