@@ -122,6 +122,10 @@ export function useGitAction(repo: string) {
     mutationFn: (body: GitActionBody) =>
       api<{ ok: true }>('/api/git/action', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ repo, ...body }) }),
     onSettled: () => qc.invalidateQueries({ queryKey: ['git', repo] }),
+    // GitHub registers a pushed run after a few seconds.
+    onSuccess: (_, body) => {
+      if (body.action === 'push') setTimeout(() => void qc.invalidateQueries({ queryKey: ['git', repo, 'runs'] }), 4_000)
+    },
   })
 }
 
@@ -135,3 +139,72 @@ export const useCommitMessage = (repo: string) =>
         body: JSON.stringify({ repo, provider, paths }),
       }),
   })
+
+export type RunStatus = 'queued' | 'in_progress' | 'completed' | 'waiting' | 'requested' | 'pending'
+export type Run = {
+  databaseId: number
+  number: number
+  attempt: number
+  name: string
+  workflowName: string
+  displayTitle: string
+  status: RunStatus
+  conclusion: string
+  event: string
+  headBranch: string
+  headSha: string
+  createdAt: string
+  startedAt: string
+  updatedAt: string
+  url: string
+}
+export type Step = { name: string; number: number; status: RunStatus; conclusion: string }
+export type Job = { databaseId: number; name: string; status: RunStatus; conclusion: string; startedAt: string; completedAt: string; url: string; steps: Step[] }
+export type RunDetail = { databaseId: number; status: RunStatus; conclusion: string; attempt: number; url: string; jobs: Job[] }
+export type LogStep = { job: string; step: string; lines: string[]; cut: number }
+
+export const isActive = (r: { status: RunStatus }) => r.status !== 'completed'
+
+/** Workflow runs on a branch (or every branch). Polls fast while one is still going. */
+export const useRuns = (repo: string | undefined, branch: string | undefined, every: number | false) =>
+  useQuery({
+    queryKey: ['git', repo, 'runs', branch ?? ''],
+    queryFn: () => api<Run[]>(`/api/git/runs?${q({ repo, branch })}`),
+    enabled: !!repo,
+    retry: false,
+    refetchInterval: (query) => (every === false ? false : query.state.data?.some(isActive) ? 5_000 : every),
+  })
+
+export const useRun = (repo: string, id: number | undefined) =>
+  useQuery({
+    queryKey: ['git', repo, 'run', id],
+    queryFn: () => api<RunDetail>(`/api/git/run?${q({ repo, id: String(id) })}`),
+    enabled: id !== undefined,
+    refetchInterval: (query) => (query.state.data && !isActive(query.state.data) ? false : 5_000),
+  })
+
+export const useRunLog = (repo: string, id: number, enabled: boolean) =>
+  useQuery({
+    queryKey: ['git', repo, 'run-log', id],
+    queryFn: () => api<{ steps: LogStep[]; truncated: boolean }>(`/api/git/run/log?${q({ repo, id: String(id) })}`),
+    enabled,
+    staleTime: Infinity,
+  })
+
+export type RunActionName = 'rerun' | 'rerun-failed' | 'cancel'
+
+export function useRunAction(repo: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, action }: { id: number; action: RunActionName }) =>
+      api<{ ok: true }>('/api/git/run/action', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ repo, id: String(id), action }),
+      }),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ['git', repo, 'runs'] })
+      void qc.invalidateQueries({ queryKey: ['git', repo, 'run'] })
+    },
+  })
+}

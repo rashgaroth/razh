@@ -235,7 +235,7 @@ export async function diff(repo: string, q: DiffQuery): Promise<{ patch: string;
   return capped(await git(['diff', ...flags, ...(hasHead ? ['HEAD'] : ['--cached']), '--', ...paths], repo))
 }
 
-async function branchName(repo: string, name: unknown) {
+export async function branchName(repo: string, name: unknown) {
   if (typeof name !== 'string' || !name || name.startsWith('-') || name.length > 250) throw new GitError('Invalid branch name.')
   await git(['check-ref-format', '--branch', name], repo).catch(() => {
     throw new GitError(`“${name}” is not a valid branch name.`)

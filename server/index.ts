@@ -18,6 +18,7 @@ import { getImage, SAFE_TYPES } from './images'
 import { fileInfo, reveal, serveFile, trashMedia } from './files'
 import * as gitRepo from './git'
 import { commitMessage } from './commitMessage'
+import { failedLog, run as actionRun, runAction, runs as actionRuns } from './actions'
 import { createCodexIndexer } from './usage/codexIndexer'
 import { createIndexer } from './usage/indexer'
 import { sessionUsage, usageReport } from './usage/report'
@@ -477,6 +478,15 @@ async function gitRoute(req: Request, url: URL) {
     if (req.method === 'GET' && url.pathname === '/api/git/log') return json(await gitRepo.log(repo))
     if (req.method === 'GET' && url.pathname === '/api/git/diff') {
       return json(await gitRepo.diff(repo, { path: q('path'), old: q('old'), untracked: q('untracked') === '1', commit: q('commit') }))
+    }
+    if (req.method === 'GET' && url.pathname === '/api/git/runs') return json(await actionRuns(repo, q('branch')))
+    if (req.method === 'GET' && url.pathname === '/api/git/run') return json(await actionRun(repo, q('id')))
+    if (req.method === 'GET' && url.pathname === '/api/git/run/log') return json(await failedLog(repo, q('id')))
+    if (req.method === 'POST' && url.pathname === '/api/git/run/action') {
+      const body = (await req.json().catch(() => null)) as { repo?: unknown; id?: unknown; action?: unknown } | null
+      if (typeof body?.repo !== 'string') return json({ error: 'Invalid request.' }, 400)
+      await runAction(body.repo, body.id, body.action)
+      return json({ ok: true })
     }
     if (req.method === 'POST' && url.pathname === '/api/git/message') {
       const body = (await req.json().catch(() => null)) as { repo?: unknown; paths?: unknown; provider?: unknown } | null

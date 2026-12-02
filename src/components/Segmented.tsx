@@ -14,6 +14,8 @@ export type SegmentOption<T extends string> = {
   badge?: number
   /** Read after the label, e.g. "changes". */
   badgeLabel?: string
+  /** A state dot on the corner instead of a count; `running` breathes. Spelled out by `badgeLabel`. */
+  dot?: 'running' | 'error'
 }
 
 /**
@@ -67,7 +69,9 @@ export function Segmented<T extends string>({
             type="button"
             role="radio"
             aria-checked={active}
-            aria-label={Icon ? o.label : o.badge ? `${o.label}, ${o.badge} ${o.badgeLabel ?? ''}`.trim() : undefined}
+            aria-label={
+              Icon ? o.label : o.badge ? `${o.label}, ${o.badge} ${o.badgeLabel ?? ''}`.trim() : o.dot ? `${o.label}, ${o.badgeLabel ?? o.dot}` : undefined
+            }
             tabIndex={active ? 0 : -1}
             onClick={() => onChange(o.value)}
             className={cn(
@@ -102,6 +106,14 @@ export function Segmented<T extends string>({
                 className="badge-pop absolute -top-1.5 -right-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-badge px-1 text-[10px] leading-none font-semibold text-badge-fg tabular ring-2 ring-paper"
               >
                 {o.badge > 99 ? '99+' : o.badge}
+              </span>
+            )}
+            {o.dot && (
+              <span aria-hidden className="badge-pop absolute top-0.5 right-0.5 grid size-2 place-items-center">
+                {o.dot === 'running' && (
+                  <span className="absolute inset-0 rounded-full bg-running motion-safe:animate-[breathe_2.4s_var(--ease-in-out)_infinite]" />
+                )}
+                <span className={cn('size-1.5 rounded-full', o.dot === 'running' ? 'bg-running' : 'bg-error')} />
               </span>
             )}
           </button>

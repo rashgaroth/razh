@@ -19,10 +19,12 @@ import type { Provider } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { BranchPicker } from './BranchPicker'
 import { ChangesTab } from './ChangesTab'
+import { ActionsTab } from './ActionsTab'
 import { HistoryTab } from './HistoryTab'
-import { gitError, useGitAction, useRepo, useStatus, type GitActionBody, type GitStatus, type Repo } from './model'
+import { gitError, isActive, useGitAction, useRepo, useRuns, useStatus, type GitActionBody, type GitStatus, type Repo } from './model'
 
-type Tab = 'changes' | 'history'
+type Tab = 'changes' | 'history' | 'actions'
+const TABS: Tab[] = ['changes', 'history', 'actions']
 type Sync = 'fetch' | 'pull' | 'push'
 const TAB_KEY = 'razh:git-tab'
 
@@ -58,8 +60,17 @@ function Note({ children, error }: { children: React.ReactNode; error?: boolean 
 function Repository({ repo, repos, live, provider, onPick }: { repo: Repo; repos: Repo[]; live: boolean; provider: Provider; onPick: (r: Repo) => void }) {
   const status = useStatus(repo.path, live && 4_000)
   const act = useGitAction(repo.path)
-  const [tab, setTab] = useState<Tab>(() => (localStorage.getItem(TAB_KEY) === 'history' ? 'history' : 'changes'))
+  const [tab, setTab] = useState<Tab>(() => TABS.find((t) => t === localStorage.getItem(TAB_KEY)) ?? 'changes')
   const s = status.data
+  // The branch's newest run marks the Actions segment: breathing while it runs, red when it failed.
+  const latest = useRuns(repo.path, s?.branch || undefined, live && 30_000).data?.[0]
+  const runDot: { dot?: 'running' | 'error'; badgeLabel?: string } = !latest
+    ? {}
+    : isActive(latest)
+      ? { dot: 'running', badgeLabel: 'a run in progress' }
+      : ['failure', 'timed_out', 'startup_failure'].includes(latest.conclusion)
+        ? { dot: 'error', badgeLabel: 'the latest run failed' }
+        : {}
   const changes = s?.files.length ?? 0
   // Branch switches and syncs share one error line; a stage or commit reports in its own tab.
   const running = act.isPending ? act.variables.action : undefined
@@ -87,10 +98,17 @@ function Repository({ repo, repos, live, provider, onPick }: { repo: Repo; repos
           options={[
             { value: 'changes', label: changes ? `Changes ${changes}` : 'Changes' },
             { value: 'history', label: 'History' },
+            { value: 'actions', label: 'Actions', ...runDot },
           ]}
         />
       </div>
-      {tab === 'changes' ? <ChangesTab repo={repo.path} status={s} provider={provider} /> : <HistoryTab repo={repo.path} status={s} />}
+      {tab === 'changes' ? (
+        <ChangesTab repo={repo.path} status={s} provider={provider} />
+      ) : tab === 'history' ? (
+        <HistoryTab repo={repo.path} status={s} />
+      ) : (
+        <ActionsTab repo={repo.path} status={s} live={live} />
+      )}
     </div>
   )
 }
