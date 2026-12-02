@@ -1,5 +1,7 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { motion } from 'motion/react'
 import { useState } from 'react'
+import IconRefresh from '~icons/solar/restart-bold-duotone'
 import IconDown from '~icons/solar/alt-arrow-down-bold-duotone'
 import IconPull from '~icons/solar/cloud-download-bold-duotone'
 import IconPush from '~icons/solar/cloud-upload-bold-duotone'
@@ -18,6 +20,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { shortPath, timeAgo } from '@/lib/format'
 import type { Provider } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -89,9 +92,12 @@ function Repository({ repo, repos, live, provider, onPick }: { repo: Repo; repos
           <BranchPicker repo={repo.path} status={s} run={run} busy={act.isPending} />
           <SyncButton status={s} running={running as Sync | undefined} busy={act.isPending} run={(a) => run({ action: a })} />
         </div>
-        <p aria-live="polite" className={cn('min-h-4 px-1 text-2xs whitespace-pre-line', act.isError || status.isError ? 'text-error' : 'text-ink-3')}>
-          {act.isError ? gitError(act.error) : status.isError ? gitError(status.error) : s ? fetchedLine(s) : ''}
-        </p>
+        <div className="flex items-start gap-1">
+          <p aria-live="polite" className={cn('min-h-4 flex-1 px-1 text-2xs whitespace-pre-line', act.isError || status.isError ? 'text-error' : 'text-ink-3')}>
+            {act.isError ? gitError(act.error) : status.isError ? gitError(status.error) : s ? fetchedLine(s) : ''}
+          </p>
+          <RefreshButton repo={repo.path} tab={tab} />
+        </div>
         <Segmented
           value={tab}
           onChange={(v) => {
@@ -118,6 +124,54 @@ function Repository({ repo, repos, live, provider, onPick }: { repo: Repo; repos
         <ActionsTab repo={repo.path} status={s} live={live} />
       )}
     </div>
+  )
+}
+
+/** What each tab reads, by the third part of its query keys (`['git', repo, part, …]`). */
+const REFRESH: Record<Tab, { parts: string[]; label: string }> = {
+  changes: { parts: ['status', 'diff'], label: 'Refresh changes' },
+  history: { parts: ['status', 'log', 'commit'], label: 'Refresh history' },
+  pulls: { parts: ['pulls'], label: 'Refresh pull requests' },
+  actions: { parts: ['runs', 'run', 'run-log'], label: 'Refresh runs' },
+}
+
+/**
+ * Reloads what the open tab shows, without touching the remote (that is Fetch).
+ * It turns only for a press, never for the background polls, and for at least
+ * one turn so a fast reload still reads as done.
+ */
+function RefreshButton({ repo, tab }: { repo: string; tab: Tab }) {
+  const qc = useQueryClient()
+  const [pending, setPending] = useState(false)
+  const { parts, label } = REFRESH[tab]
+  const refresh = async () => {
+    setPending(true)
+    const reload = qc.invalidateQueries({ predicate: (q) => q.queryKey[1] === repo && parts.includes(String(q.queryKey[2])) })
+    await Promise.allSettled([reload, new Promise((r) => setTimeout(r, 600))])
+    setPending(false)
+  }
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          onClick={refresh}
+          disabled={pending}
+          aria-label={label}
+          aria-busy={pending}
+          className="pressable -my-1 grid size-6 shrink-0 place-items-center rounded-md text-ink-3 transition-colors duration-150 hover:bg-paper-2 hover:text-ink disabled:hover:bg-transparent"
+        >
+          <motion.span
+            className="grid"
+            animate={pending ? { rotate: 360 } : { rotate: 0 }}
+            transition={pending ? { repeat: Infinity, duration: 0.6, ease: 'linear' } : { duration: 0 }}
+          >
+            <IconRefresh className="size-3.5" />
+          </motion.span>
+        </button>
+      </TooltipTrigger>
+      <TooltipContent side="bottom">{label}</TooltipContent>
+    </Tooltip>
   )
 }
 

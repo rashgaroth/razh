@@ -1,6 +1,6 @@
 import { motion } from 'motion/react'
 import { useId, useRef, type ComponentType } from 'react'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip'
 import { cn } from '@/lib/utils'
 
 export type SegmentOption<T extends string> = {

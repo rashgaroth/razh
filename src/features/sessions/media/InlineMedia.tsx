@@ -1,4 +1,4 @@
-import type { Output } from '@/lib/outputs'
+import type { Output } from './outputs'
 import { ImageCard } from './ImageCard'
 import { useFileInfo } from './shared'
 

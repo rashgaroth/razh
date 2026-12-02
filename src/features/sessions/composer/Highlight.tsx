@@ -1,4 +1,4 @@
-import type { Segment } from '@/lib/composerTokens'
+import type { Segment } from './tokens'
 import { cn } from '@/lib/utils'
 
 /**

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import IconClose from '~icons/solar/close-circle-bold-duotone'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
-import type { Output } from '@/lib/outputs'
+import type { Output } from './outputs'
 import { cn } from '@/lib/utils'
 import { MediaActions, MediaFooter } from './parts'
 import { fileUrl, iconButton, type FileInfo } from './shared'

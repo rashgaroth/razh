@@ -4,7 +4,7 @@ import IconVisit from '~icons/solar/arrow-right-up-bold-duotone'
 import IconCheck from '~icons/solar/check-circle-bold'
 import IconCopy from '~icons/solar/copy-bold-duotone'
 import IconLink from '~icons/solar/link-round-bold-duotone'
-import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card'
+import { HoverCard, HoverCardContent, HoverCardTrigger } from './ui/hover-card'
 import { cn } from '@/lib/utils'
 
 const ease = [0.23, 1, 0.32, 1] as const

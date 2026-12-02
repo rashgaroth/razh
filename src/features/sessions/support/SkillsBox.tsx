@@ -1,6 +1,6 @@
 import IconSkill from '~icons/solar/magic-stick-bold-duotone'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import type { LoadedSkill } from '@/lib/support'
+import type { LoadedSkill } from './fromMessages'
 import { Box } from './Box'
 import { HUE } from './hue'
 

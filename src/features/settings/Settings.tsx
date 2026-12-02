@@ -1,8 +1,8 @@
 import { useState, type ReactNode } from 'react'
 import { Segmented } from '@/components/Segmented'
-import { ModeSwitch } from '@/features/new-session/ModeSwitch'
-import { ModelPicker } from '@/features/new-session/ModelPicker'
-import { loadPrefs, parseModel, savePrefs, type NewSessionPrefs } from '@/features/new-session/prefs'
+import { ModeSwitch } from '@/features/sessions/new/ModeSwitch'
+import { ModelPicker } from '@/features/sessions/new/ModelPicker'
+import { loadPrefs, parseModel, savePrefs, type NewSessionPrefs } from '@/features/sessions/new/prefs'
 import { setTheme, useThemePref, type ThemePref } from '@/lib/theme'
 
 const THEMES: { value: ThemePref; label: string }[] = [

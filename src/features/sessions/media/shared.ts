@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { createContext } from 'react'
 import { api } from '@/lib/api'
-import type { Output } from '@/lib/outputs'
+import type { Output } from './outputs'
 
 export const ease = [0.23, 1, 0.32, 1] as const
 

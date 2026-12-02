@@ -1,4 +1,4 @@
-/** Shapes of /api/mcp and /api/skills (mirrors server/tools.ts) and how the page groups and labels them. */
+/** Shapes of /api/mcp and /api/skills (mirrors server/tools/) and how the page groups and labels them. */
 
 export type McpState = 'connected' | 'failed' | 'needs-auth' | 'pending' | 'disabled' | 'configured'
 export type McpTool = { name: string; description?: string; readOnly?: boolean; destructive?: boolean }

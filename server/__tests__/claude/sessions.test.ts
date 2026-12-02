@@ -1,0 +1,25 @@
+import { expect, test } from 'bun:test'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { resetSession } from '../../claude/sessions'
+
+test('resetSession moves the transcript and its subagent folder to the Trash, and refuses unknown sessions', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'razh-reset-'))
+  const id = '11111111-2222-3333-4444-555555555555'
+  const project = join(home, '.claude', 'projects', '-tmp-proj')
+  mkdirSync(join(project, id), { recursive: true })
+  writeFileSync(join(project, `${id}.jsonl`), '{"type":"user"}\n')
+  writeFileSync(join(project, id, 'agent.jsonl'), '{}\n')
+  writeFileSync(join(project, 'other.jsonl'), '{}\n')
+
+  await resetSession(id, { home })
+  expect(existsSync(join(project, `${id}.jsonl`))).toBe(false)
+  expect(existsSync(join(project, id))).toBe(false)
+  expect(existsSync(join(home, '.Trash', `${id}.jsonl`))).toBe(true)
+  expect(existsSync(join(home, '.Trash', id, 'agent.jsonl'))).toBe(true)
+  expect(existsSync(join(project, 'other.jsonl'))).toBe(true)
+
+  await expect(resetSession(id, { home })).rejects.toThrow('Session not found.')
+  rmSync(home, { recursive: true, force: true })
+})

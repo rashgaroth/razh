@@ -2,7 +2,7 @@ import { Database } from 'bun:sqlite'
 import { readdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { APP_DIR } from '../guard'
+import { APP_DIR } from '../core/guard'
 import { PRICING_VERSION, codexCostOf, costOf } from './pricing'
 
 /**

@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { api } from '@/lib/api'
-import { mergeTimeline } from '@/lib/timeline'
+import { mergeTimeline } from './timeline'
 import type { Block, HistoryMessage, SessionRow } from '@/lib/types'
 import { useLiveSession } from './useLiveSession'
 

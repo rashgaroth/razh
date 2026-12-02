@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import IconOpen from '~icons/solar/square-top-down-bold-duotone'
-import { Markdown } from '@/features/sessions/Markdown'
+import { Markdown } from '@/features/sessions/blocks/Markdown'
 import { api } from '@/lib/api'
 import { shortPath } from '@/lib/format'
 import { errorText, impactText, useRemoveSkill, useUninstallPlugin, type PluginImpact } from './actions'

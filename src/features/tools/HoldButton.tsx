@@ -1,5 +1,5 @@
 import IconTrash from '~icons/solar/trash-bin-trash-bold-duotone'
-import { useHold } from '@/lib/useHold'
+import { useHold } from '@/hooks/useHold'
 import { cn } from '@/lib/utils'
 import { actionButton } from './actions'
 

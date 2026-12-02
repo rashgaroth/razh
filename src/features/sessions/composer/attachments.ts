@@ -1,6 +1,6 @@
 import type { Attached } from '../useLiveSession'
 
-/** Mirrors the server's checks in `server/index.ts` so a bad file is refused before it is read. */
+/** Mirrors the server's checks in `server/http/socket.ts` so a bad file is refused before it is read. */
 const MB = 1024 * 1024
 export const MAX_ATTACHMENTS = 10
 const MAX_IMAGE = 5 * MB

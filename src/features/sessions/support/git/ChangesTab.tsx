@@ -11,11 +11,11 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { patchChanges } from '@/lib/codeChange'
+import { patchChanges } from '../../blocks/changes'
 import { PROVIDER_LABEL, type Provider } from '@/lib/types'
 import { cn } from '@/lib/utils'
-import { CodeChangesView } from '../../CodeChange'
-import { ProviderIcon } from '../../ProviderIcon'
+import { CodeChangesView } from '../../blocks/CodeChange'
+import { ProviderIcon } from '@/components/ProviderIcon'
 import { gitError, useCommitMessage, useFileDiff, useGitAction, type FileCode, type GitFile, type GitStatus } from './model'
 
 const ease = [0.23, 1, 0.32, 1] as const

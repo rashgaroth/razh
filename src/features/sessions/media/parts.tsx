@@ -1,6 +1,6 @@
 import IconReveal from '~icons/solar/folder-open-bold-duotone'
 import IconOpen from '~icons/solar/square-top-down-bold-duotone'
-import type { Output } from '@/lib/outputs'
+import type { Output } from './outputs'
 import { fileUrl, formatSize, iconButton, revealFile, type FileInfo } from './shared'
 
 /** Reveal in Finder and Open in a tab: the two things every media card offers. */

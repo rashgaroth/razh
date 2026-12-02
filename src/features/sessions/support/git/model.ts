@@ -4,7 +4,7 @@ import { createJSONStorage, persist } from 'zustand/middleware'
 import { api } from '@/lib/api'
 import type { Provider } from '@/lib/types'
 
-/** Shapes returned by `server/git.ts`. */
+/** Shapes returned by `server/git/`. */
 
 export type Repo = { path: string; name: string }
 export type FileCode = 'M' | 'A' | 'D' | 'R' | 'U'

@@ -1,4 +1,4 @@
-import { stashDataUrl } from '../images'
+import { stashDataUrl } from '../core/images'
 import { CodexError, type createCodexRpc } from './rpc'
 
 type Rpc = ReturnType<typeof createCodexRpc>

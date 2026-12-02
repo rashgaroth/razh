@@ -1,4 +1,4 @@
-import type { Approval, Attachment, Decision, Question, RunStatus, ServerEvent } from '../runner'
+import type { Approval, Attachment, Decision, Question, RunStatus, ServerEvent } from '../claude/runner'
 import { codexCostOf } from '../usage/pricing'
 import type { createCodexRpc } from './rpc'
 import { toMessage, unwrapShell } from './threads'

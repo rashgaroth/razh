@@ -38,20 +38,32 @@ Set `RAZH_PORT` to move the API port (the Vite dev port stays 4318).
 Browser (React 19, Vite build)
    │  HTTP + one WebSocket
 Bun.serve  (server/)
-   ├─ sessions.ts   listSessions / getSessionMessages from the Agent SDK,
-   │                plus live-in-terminal detection from ~/.claude/sessions
-   ├─ runner.ts     one Agent SDK query() per open session; streams events,
-   │                holds tool approvals until you answer, interrupts
-   ├─ sessionContext.ts  background shells (status, output tail) and published
-   │                artifacts, scanned incrementally from the raw transcript
-   ├─ limits.ts     plan usage (5-hour, weekly) for both providers, Claude context sizes
-   ├─ images.ts     pasted images from transcripts, served by content hash
-   ├─ fs.ts         folder picker: autocomplete, listings, pinned and recent
-   │                folders, supported models
+   ├─ index.ts      boot only: Bun.serve on loopback, dev-runner IPC
+   ├─ config.ts     host, ports, dist path
+   ├─ app.ts        composition root: guard, runners, Codex app-server,
+   │                usage indexes (no HTTP here)
+   ├─ events.ts     run-event fan-out to socket subscribers, turn state
+   ├─ http/         handler.ts (dispatch, error boundary), api.ts, static.ts,
+   │                routes/ (one module per area: sessions, account, usage,
+   │                files, git, tools), socket.ts (the live protocol),
+   │                validate.ts and respond.ts
+   ├─ claude/       runner.ts (one Agent SDK query() per open session; streams
+   │                events, holds approvals, interrupts), sessions.ts (list,
+   │                history, live-in-terminal detection), context.ts (background
+   │                shells and artifacts from the raw transcript), cli.ts
+   │                (binary, supported models and commands)
    ├─ codex/        `codex app-server` over JSON-RPC: rpc.ts (client), threads.ts
    │                (list, history, models), runner.ts (turns, approvals)
-   └─ usage/        incremental index of Claude and Codex transcript usage into
-                    SQLite, priced at API list rates (usage/pricing.ts)
+   ├─ git/          repo.ts (git CLI), actions.ts and pulls.ts (GitHub through
+   │                gh), message.ts (commit and PR messages)
+   ├─ fs/           browse.ts (folder picker, @path, pinned places), media.ts
+   ├─ tools/        mcp.ts and skills.ts for the MCP & Skills page
+   ├─ account/      limits.ts (plan usage, context sizes), login.ts
+   ├─ core/         guard, ledger, images, trash and small shared helpers
+   ├─ usage/        incremental index of Claude and Codex transcript usage into
+   │                SQLite, priced at API list rates (usage/pricing.ts)
+   ├─ dev.ts        dev runner: restarts the server on change, waits for idle
+   └─ __tests__/    server tests, mirroring the folders above
 ```
 
 ### Codex
@@ -102,7 +114,7 @@ The sessions view has a third column beside the chat. It stacks one box per kind
 
 `GET /api/sessions/:id/context` returns the shells and artifacts; the rest comes from the session's messages. Sessions open in a terminal reload when their transcript changes (checked with the 10 s session poll).
 
-The panel's header switches between **Session** (the boxes above) and **Git**. The Git tab works on the repository holding the session's folder; when the folder is not a repository but holds some one level down (a folder of projects), a picker chooses among them. It shows the branch with a switcher (local, remote, or a new branch), one sync button that fetches, pulls, pushes or publishes depending on where the branch stands, the working tree changes, all checked by default, where the checked files are what the commit records (the index is untouched until Commit), and a commit form, and History: every branch's commits with a lane graph, each opening its diff. It runs the `git` CLI (`server/git.ts`) and never prompts: a push that needs credentials the system keychain or SSH agent cannot supply fails with git's message. Reads skip optional locks so the 4 s status poll does not compete with an agent's own git commands. A Write button has Claude (Haiku) or Codex draft the summary and description from the checked files' diff (`server/commitMessage.ts`), with no tools and none of the user's settings. An Actions view lists the branch's GitHub Actions runs, their jobs and the end of failed steps' logs, with Re-run, Cancel and Open on GitHub; it needs the GitHub CLI (`gh`) logged in, and RAZH keeps no token of its own (`server/actions.ts`). Routes: `GET /api/git/repos|status|branches|log|diff|runs|run|run/log`, `POST /api/git/action`, `POST /api/git/message`, `POST /api/git/run/action`.
+The panel's header switches between **Session** (the boxes above) and **Git**. The Git tab works on the repository holding the session's folder; when the folder is not a repository but holds some one level down (a folder of projects), a picker chooses among them. It shows the branch with a switcher (local, remote, or a new branch), one sync button that fetches, pulls, pushes or publishes depending on where the branch stands, the working tree changes, all checked by default, where the checked files are what the commit records (the index is untouched until Commit), and a commit form, and History: every branch's commits with a lane graph, each opening its diff. It runs the `git` CLI (`server/git/repo.ts`) and never prompts: a push that needs credentials the system keychain or SSH agent cannot supply fails with git's message. Reads skip optional locks so the 4 s status poll does not compete with an agent's own git commands. A Write button has Claude (Haiku) or Codex draft the summary and description from the checked files' diff (`server/git/message.ts`), with no tools and none of the user's settings. An Actions view lists the branch's GitHub Actions runs, their jobs and the end of failed steps' logs, with Re-run, Cancel and Open on GitHub; it needs the GitHub CLI (`gh`) logged in, and RAZH keeps no token of its own (`server/git/actions.ts`). Routes: `GET /api/git/repos|status|branches|log|diff|runs|run|run/log`, `POST /api/git/action`, `POST /api/git/message`, `POST /api/git/run/action`.
 
 ### Context window and plan usage
 
@@ -125,15 +137,27 @@ The panel's header switches between **Session** (the boxes above) and **Git**. T
 ## Project layout
 
 ```
-server/                 Bun API, WebSocket and indexer
-src/app/                Shell, rail, command palette
-src/features/sessions/  Session list, chat view, composer, approvals;
-                        support/ holds the context panel (shells, artifacts,
-                        thinking, code changes) and support/git/ its Git tab
-src/features/new-session/  Folder picker, model picker, permission modes
+server/                 Bun API, WebSocket and indexer, by domain (see above)
+src/main.tsx            Entry: providers and the shell
+src/app/                Shell, rail, command palette, usage rings
+src/features/sessions/  Everything about one session, by area:
+  list/                 session list, row menu, new-session menu
+  new/                  new-session page: folder, model and mode pickers
+  chat/                 chat view, title, errors, working indicator
+  blocks/               message content: markdown, tool groups, code changes,
+                        terminal output
+  prompts/              approval, plan and question cards
+  composer/             composer, permission menu, tokens, drafts
+  media/                images, video, audio and PDF output
+  support/              context panel boxes; git/ holds its Git tab
 src/features/analytics/ Usage page and per-session cost
+src/features/tools/     MCP & Skills page
 src/features/settings/  Settings
-src/components/         Shared components (Segmented) and shadcn/ui in ui/
+src/components/         Shared components and shadcn/ui in ui/
+src/hooks/              Shared React hooks
+src/lib/                App-wide infrastructure: API client, socket, types,
+                        formatting, theme
+src/__tests__/          Frontend tests, mirroring src/
 src/styles/globals.css  Design tokens and motion
 ```
 

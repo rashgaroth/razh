@@ -1,7 +1,7 @@
 import IconOpen from '~icons/solar/square-top-down-bold-duotone'
 import IconMissing from '~icons/solar/file-corrupted-bold-duotone'
 import IconPdf from '~icons/solar/document-text-bold-duotone'
-import type { Output } from '@/lib/outputs'
+import type { Output } from './outputs'
 import { cn } from '@/lib/utils'
 import { AudioPlayer } from './AudioPlayer'
 import { ImageCard } from './ImageCard'

@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { useModels, type ModelInfo } from '@/features/new-session/models'
-import { getPending } from '@/features/new-session/pending'
+import { useModels, type ModelInfo } from '../new/models'
+import { getPending } from '../new/pending'
 import type { Provider } from '@/lib/types'
 
 const KEY = 'razh:session-pick'
