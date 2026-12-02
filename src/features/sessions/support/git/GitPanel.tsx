@@ -20,12 +20,11 @@ import { cn } from '@/lib/utils'
 import { BranchPicker } from './BranchPicker'
 import { ChangesTab } from './ChangesTab'
 import { HistoryTab } from './HistoryTab'
-import { gitError, useGitAction, useRepos, useStatus, type GitActionBody, type GitStatus, type Repo } from './model'
+import { gitError, useGitAction, useRepo, useStatus, type GitActionBody, type GitStatus, type Repo } from './model'
 
 type Tab = 'changes' | 'history'
 type Sync = 'fetch' | 'pull' | 'push'
 const TAB_KEY = 'razh:git-tab'
-const repoKey = (cwd: string) => `razh:git-repo:${cwd}`
 
 /**
  * The Context panel's Git tab: the repo the session works in (or one of the
@@ -33,10 +32,7 @@ const repoKey = (cwd: string) => `razh:git-repo:${cwd}`
  * will do, then Changes and History. Loaded on demand.
  */
 export default function GitPanel({ cwd, live, provider }: { cwd?: string; live: boolean; provider: Provider }) {
-  const repos = useRepos(cwd)
-  const list = repos.data?.repos ?? []
-  const [picked, setPicked] = useState(() => (cwd ? localStorage.getItem(repoKey(cwd)) : null))
-  const repo = list.find((r) => r.path === picked) ?? list[0]
+  const { repos, list, repo, pick } = useRepo(cwd)
 
   if (!cwd) return <Note>Open a session to see its repository.</Note>
   if (repos.isPending) return <Note>Looking for repositories…</Note>
@@ -50,10 +46,7 @@ export default function GitPanel({ cwd, live, provider }: { cwd?: string; live: 
       repos={list}
       live={live}
       provider={provider}
-      onPick={(r) => {
-        setPicked(r.path)
-        localStorage.setItem(repoKey(cwd), r.path)
-      }}
+      onPick={pick}
     />
   )
 }
@@ -63,7 +56,7 @@ function Note({ children, error }: { children: React.ReactNode; error?: boolean 
 }
 
 function Repository({ repo, repos, live, provider, onPick }: { repo: Repo; repos: Repo[]; live: boolean; provider: Provider; onPick: (r: Repo) => void }) {
-  const status = useStatus(repo.path, live)
+  const status = useStatus(repo.path, live && 4_000)
   const act = useGitAction(repo.path)
   const [tab, setTab] = useState<Tab>(() => (localStorage.getItem(TAB_KEY) === 'history' ? 'history' : 'changes'))
   const s = status.data

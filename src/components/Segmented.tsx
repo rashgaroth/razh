@@ -10,6 +10,10 @@ export type SegmentOption<T extends string> = {
   /** Shown instead of the label, which moves to a tooltip and the accessible name. */
   icon?: ComponentType<{ className?: string }>
   iconClass?: string
+  /** A count on the segment's corner, like a notification. Hidden at 0. */
+  badge?: number
+  /** Read after the label, e.g. "changes". */
+  badgeLabel?: string
 }
 
 /**
@@ -63,7 +67,7 @@ export function Segmented<T extends string>({
             type="button"
             role="radio"
             aria-checked={active}
-            aria-label={Icon ? o.label : undefined}
+            aria-label={Icon ? o.label : o.badge ? `${o.label}, ${o.badge} ${o.badgeLabel ?? ''}`.trim() : undefined}
             tabIndex={active ? 0 : -1}
             onClick={() => onChange(o.value)}
             className={cn(
@@ -91,6 +95,14 @@ export function Segmented<T extends string>({
               />
             ) : (
               <span className="relative">{o.label}</span>
+            )}
+            {!!o.badge && (
+              <span
+                aria-hidden
+                className="badge-pop absolute -top-1.5 -right-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-badge px-1 text-[10px] leading-none font-semibold text-badge-fg tabular ring-2 ring-paper"
+              >
+                {o.badge > 99 ? '99+' : o.badge}
+              </span>
             )}
           </button>
         )

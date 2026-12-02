@@ -13,6 +13,7 @@ import { ArtifactsBox } from './ArtifactsBox'
 import { fileInfoQuery } from '../media/shared'
 import { OutputBox } from './OutputBox'
 import { PlanBox } from './PlanBox'
+import { useRepo, useStatus } from './git/model'
 import { SkillsBox } from './SkillsBox'
 import { ShellBox } from './ShellBox'
 import { ThinkingBox } from './ThinkingBox'
@@ -61,6 +62,9 @@ export function SupportPanel({
   const sessionLive = live.status === 'running' || live.status === 'waiting' || session?.livePid !== undefined
 
   const context = useSessionContext(session, sessionLive)
+  // The Git segment carries the repo's changed-file count; polled slowly here, fast while the Git tab is open.
+  const { repo } = useRepo(session?.cwd)
+  const changes = useStatus(repo?.path, open && 10_000).data?.files.length ?? 0
   const [tab, setTab] = useState<Tab>(() => (localStorage.getItem(TAB_KEY) === 'git' ? 'git' : 'session'))
 
   const shellList = context.data?.shells ?? []
@@ -112,7 +116,7 @@ export function SupportPanel({
           label="Context view"
           options={[
             { value: 'session', label: 'Session' },
-            { value: 'git', label: 'Git' },
+            { value: 'git', label: 'Git', badge: changes, badgeLabel: changes === 1 ? 'change' : 'changes' },
           ]}
         />
         <span className="flex-1" />

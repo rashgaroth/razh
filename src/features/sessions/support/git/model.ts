@@ -1,4 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { create } from 'zustand'
+import { createJSONStorage, persist } from 'zustand/middleware'
 import { api } from '@/lib/api'
 import type { Provider } from '@/lib/types'
 
@@ -60,14 +62,31 @@ export const useRepos = (cwd?: string) =>
     staleTime: 30_000,
   })
 
-/** No file watchers: status polls while the Git tab is in view. */
-export const useStatus = (repo: string | undefined, live: boolean) =>
+/** No file watchers: status polls while someone looks (the Git tab fast, the tab badge slower; the fastest wins). */
+export const useStatus = (repo: string | undefined, every: number | false) =>
   useQuery({
     queryKey: ['git', repo, 'status'],
     queryFn: () => api<GitStatus>(`/api/git/status?${q({ repo })}`),
     enabled: !!repo,
-    refetchInterval: live ? 4_000 : false,
+    refetchInterval: every,
   })
+
+/** The repo picked for a folder of repos, remembered per session folder. */
+const usePicked = create<{ picks: Record<string, string>; pick: (cwd: string, repo: string) => void }>()(
+  persist(
+    (set) => ({ picks: {}, pick: (cwd, repo) => set((s) => ({ picks: { ...s.picks, [cwd]: repo } })) }),
+    { name: 'razh:git-repos', version: 1, storage: createJSONStorage(() => localStorage) },
+  ),
+)
+
+/** The repo the Git tab shows for a session folder: the one picked there, else the first found. */
+export function useRepo(cwd?: string) {
+  const repos = useRepos(cwd)
+  const picked = usePicked((s) => (cwd ? s.picks[cwd] : undefined))
+  const list = repos.data?.repos ?? []
+  const repo = list.find((r) => r.path === picked) ?? list[0]
+  return { repos, list, repo, pick: (r: Repo) => cwd && usePicked.getState().pick(cwd, r.path) }
+}
 
 export const useBranches = (repo: string, enabled: boolean) =>
   useQuery({ queryKey: ['git', repo, 'branches'], queryFn: () => api<Branch[]>(`/api/git/branches?${q({ repo })}`), enabled })
