@@ -1,9 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 
-export const actionButton =
-  'squircle pressable inline-flex h-8 items-center gap-1.5 rounded-md bg-paper-2 px-3 text-xs font-medium transition-colors duration-150 hover:bg-paper-3 disabled:pointer-events-none disabled:opacity-50'
-
 /** Server errors arrive as "502 message"; the page shows the message. */
 export const errorText = (err: Error | null) => err?.message.replace(/^\d{3}\s+/, '')
 

@@ -27,6 +27,7 @@ import type { Provider } from '@/lib/types'
 import type { PermissionMode, RunStatus } from '@/lib/ws'
 import { cn } from '@/lib/utils'
 import { NO_ATTACHMENTS, useDrafts } from './drafts'
+import { agentRows } from './agents'
 import { accepts, toAttachments } from './attachments'
 import { EffortPicker, ModelPicker } from '../new/ModelPicker'
 import { ModeMenu } from './ModeMenu'
@@ -180,7 +181,10 @@ export function Composer({
 
   const rows: SuggestionRow[] = useMemo(() => {
     if (!trigger) return []
-    if (trigger.kind === '@') return (files.data ?? []).map((f) => ({ key: f, label: f }))
+    if (trigger.kind === '@') {
+      const agents = claude ? agentRows(trigger.query) : []
+      return [...agents, ...(files.data ?? []).map((f) => ({ key: f, label: f, group: agents.length ? 'Files' : undefined }))]
+    }
     return rankCommands(allCommands, trigger.query).map((c) => ({
       key: c.name,
       label: `/${c.name}`,
@@ -188,11 +192,13 @@ export function Composer({
       detail: c.description,
       group: APP_COMMANDS.includes(c) ? 'Commands' : 'Skills',
     }))
-  }, [trigger, files.data, allCommands])
+  }, [trigger, files.data, allCommands, claude])
   const listStatus = !trigger
     ? undefined
     : trigger.kind === '@'
-      ? !cwd
+      ? rows.some((r) => r.group === 'Agents')
+        ? undefined
+        : !cwd
         ? 'This session has no folder to search.'
         : files.isError
         ? 'Could not list files in this folder.'

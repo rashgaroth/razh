@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { useDefaultLayout } from 'react-resizable-panels'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
 import { Analytics } from '@/features/analytics/Analytics'
+import { Schedules } from '@/features/schedules/Schedules'
 import { NewSession } from '@/features/sessions/new/NewSession'
 import { getPending, pendingRow } from '@/features/sessions/new/pending'
 import { SessionList } from '@/features/sessions/list/SessionList'
@@ -18,7 +19,7 @@ import { Rail, type View } from './Rail'
 /** View and selected session live in the hash so reloads and back/forward keep your place. */
 function readHash(): { view: View; session?: string } {
   const [view, session] = location.hash.slice(1).split('/')
-  const known: View[] = ['sessions', 'new', 'analytics', 'tools', 'settings']
+  const known: View[] = ['sessions', 'new', 'schedules', 'analytics', 'tools', 'settings']
   return { view: known.includes(view as View) ? (view as View) : 'sessions', session: session || undefined }
 }
 
@@ -82,6 +83,7 @@ export function Shell() {
               </ResizablePanelGroup>
             )}
             {view === 'new' && <NewSession onStart={(id) => go('sessions', id)} />}
+            {view === 'schedules' && <Schedules selected={session} onSelect={(id) => go('schedules', id)} />}
             {view === 'analytics' && <Analytics onOpenSession={(id) => go('sessions', id)} />}
             {view === 'tools' && <Tools />}
             {view === 'settings' && <Settings />}

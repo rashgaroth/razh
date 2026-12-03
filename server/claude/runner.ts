@@ -1,6 +1,7 @@
 import {
   getSessionInfo,
   query,
+  type McpSdkServerConfigWithInstance,
   type PermissionMode,
   type PermissionResult,
   type PermissionUpdate,
@@ -71,9 +72,12 @@ export type ServerEvent =
     }
   | { type: 'approval'; sessionId: string; approval: Approval }
   | { type: 'approval-done'; sessionId: string; id: string }
-  | { type: 'turn-end'; sessionId: string; costUsd?: number; isError: boolean }
+  /** `result` is the turn's final reply text, when the turn succeeded. */
+  | { type: 'turn-end'; sessionId: string; costUsd?: number; isError: boolean; result?: string }
   /** Remote Control on this run: the claude.ai link a phone opens, or no url once it is off. */
   | { type: 'remote'; sessionId: string; url?: string }
+  /** `/clear` (from here or a phone) moved the run to a new session id; the view follows it there. */
+  | { type: 'moved'; sessionId: string; to: string }
 
 export type Decision = {
   id: string
@@ -95,7 +99,12 @@ export type SendOptions = {
   /** Effort for this message and the ones after it; `''` is the model's default. */
   effort?: Effort | ''
   newSession?: { cwd: string; model?: string; effort?: Effort; permissionMode: PermissionMode }
+  /** Started by the scheduler: the run gets no in-process tools, so an unattended run cannot change schedules. Never set from the browser. */
+  scheduled?: boolean
 }
+
+/** Builds the in-process MCP servers a run started here gets, by its session and folder. */
+export type RunTools = (sessionId: string, cwd: string) => Record<string, McpSdkServerConfigWithInstance>
 
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
 export type Effort = (typeof EFFORTS)[number]
@@ -103,6 +112,8 @@ export type Effort = (typeof EFFORTS)[number]
 type Pending = Approval & { resolve: (r: PermissionResult) => void; suggestions?: PermissionUpdate[] }
 
 type Run = {
+  /** The session the CLI is on now; `/clear` switches it within the same process. */
+  sessionId: string
   q: Query
   push: (m: SDKUserMessage) => void
   close: () => void
@@ -135,9 +146,10 @@ const VIEWER_HINT = [
   'The app also renders ```mermaid code blocks as diagrams. When you explain a flow, a workflow, a process or a concept with steps (in a discussion, an answer about how something works, or a plan), add one simple Mermaid flowchart next to the prose: `flowchart TD` or `flowchart LR` only (no sequence, class or other diagram types), short node labels, at most about 12 nodes. Skip it for one-step answers and plain code changes.',
 ].join(' ')
 
-// ponytail: idle runs are closed after 20 minutes to free the claude process;
-// make it a setting if long-idle sessions turn out to matter.
-const IDLE_MS = 20 * 60_000
+// Idle runs are closed after an hour to free the claude process. A resumed run re-announces every MCP tool and its
+// instructions into the transcript (10-20k tokens each time), so the window matches the 1-hour prompt cache instead
+// of closing sooner. ponytail: one fixed window; make it a setting if memory from idle processes matters.
+const IDLE_MS = 60 * 60_000
 
 const PERMISSION_MODES: readonly string[] = ['default', 'acceptEdits', 'plan', 'bypassPermissions', 'dontAsk', 'auto']
 
@@ -210,7 +222,11 @@ function claudeQuestions(input: Record<string, unknown>): Question[] {
   }))
 }
 
-export function createRunner(publish: (sessionId: string, event: ServerEvent) => void, modesFile = join(APP_DIR, 'modes.json')) {
+export function createRunner(
+  publish: (sessionId: string, event: ServerEvent) => void,
+  modesFile = join(APP_DIR, 'modes.json'),
+  tools?: RunTools,
+) {
   const runs = new Map<string, Run>()
   /**
    * `modes`: last mode per session, kept across runs and server restarts, so a
@@ -312,18 +328,28 @@ export function createRunner(publish: (sessionId: string, event: ServerEvent) =>
         sessionId,
         costUsd: msg.total_cost_usd,
         isError: msg.is_error,
+        result: msg.subtype === 'success' ? msg.result : undefined,
       })
       setStatus(sessionId, run, 'idle')
     }
   }
 
-  async function start(opts: { sessionId: string; resume: boolean; cwd: string; model?: string; effort?: Effort; permissionMode: PermissionMode }) {
+  async function start(opts: {
+    sessionId: string
+    resume: boolean
+    cwd: string
+    model?: string
+    effort?: Effort
+    permissionMode: PermissionMode
+    scheduled?: boolean
+  }) {
     const input = pushQueue<SDKUserMessage>()
     const pending = new Map<string, Pending>()
     const { sessionId } = opts
     noteMode(sessionId, modes.get(sessionId), opts.permissionMode)
     // Launched with the flag when Bypass is the mode now or the one plan mode returns to.
     const canBypass = opts.permissionMode === 'bypassPermissions' || afterPlan.get(sessionId) === 'bypassPermissions'
+    const mcpServers = !opts.scheduled && tools ? tools(sessionId, opts.cwd) : undefined
 
     const q = query({
       prompt: input,
@@ -335,6 +361,7 @@ export function createRunner(publish: (sessionId: string, event: ServerEvent) =>
         allowDangerouslySkipPermissions: canBypass,
         systemPrompt: { type: 'preset', preset: 'claude_code', append: VIEWER_HINT },
         includePartialMessages: true,
+        ...(mcpServers && { mcpServers, allowedTools: ['mcp__scheduler__list_schedules'] }),
         ...(opts.resume ? { resume: sessionId } : { sessionId }),
         canUseTool: (toolName, toolInput, { signal, suggestions, title, description }) => {
           const ask = toolName === 'AskUserQuestion'
@@ -342,7 +369,7 @@ export function createRunner(publish: (sessionId: string, event: ServerEvent) =>
           // edits (plan mode changes nothing), the plan approval and questions, which still come to the user.
           if (
             run.mode === 'plan' &&
-            afterPlan.get(sessionId) === 'bypassPermissions' &&
+            afterPlan.get(run.sessionId) === 'bypassPermissions' &&
             !ask &&
             toolName !== 'ExitPlanMode' &&
             !EDIT_TOOLS.has(toolName)
@@ -360,11 +387,11 @@ export function createRunner(publish: (sessionId: string, event: ServerEvent) =>
               questions: ask ? claudeQuestions(toolInput) : undefined,
             }
             pending.set(approval.id, { ...approval, resolve, suggestions })
-            setStatus(sessionId, run, 'waiting')
-            publish(sessionId, { type: 'approval', sessionId, approval })
+            setStatus(run.sessionId, run, 'waiting')
+            publish(run.sessionId, { type: 'approval', sessionId: run.sessionId, approval })
             signal.addEventListener('abort', () => {
               if (!pending.delete(approval.id)) return
-              publish(sessionId, { type: 'approval-done', sessionId, id: approval.id })
+              publish(run.sessionId, { type: 'approval-done', sessionId: run.sessionId, id: approval.id })
               resolve({ behavior: 'deny', message: 'Aborted' })
             })
           })
@@ -373,6 +400,7 @@ export function createRunner(publish: (sessionId: string, event: ServerEvent) =>
     })
 
     const run: Run = {
+      sessionId,
       q,
       push: input.push,
       close: input.close,
@@ -387,31 +415,55 @@ export function createRunner(publish: (sessionId: string, event: ServerEvent) =>
 
     ;(async () => {
       try {
-        for await (const msg of q) forward(sessionId, run, msg)
+        for await (const msg of q) {
+          if (msg.type === 'system' && msg.subtype === 'init' && msg.session_id !== run.sessionId) moveRun(run, msg.session_id)
+          forward(run.sessionId, run, msg)
+        }
         // A run stopped on purpose (or replaced by a restart) has nothing more to report.
-        if (runs.get(sessionId) !== run) return
-        runs.delete(sessionId)
-        remoteGone(sessionId, run)
-        setStatus(sessionId, run, 'idle')
+        if (runs.get(run.sessionId) !== run) return
+        runs.delete(run.sessionId)
+        remoteGone(run.sessionId, run)
+        setStatus(run.sessionId, run, 'idle')
       } catch (err) {
-        if (runs.get(sessionId) !== run) return
-        runs.delete(sessionId)
-        remoteGone(sessionId, run)
-        setStatus(sessionId, run, 'error', err instanceof Error ? err.message : String(err))
+        if (runs.get(run.sessionId) !== run) return
+        runs.delete(run.sessionId)
+        remoteGone(run.sessionId, run)
+        setStatus(run.sessionId, run, 'error', err instanceof Error ? err.message : String(err))
       }
     })()
 
     return run
   }
 
-  async function ensureRun(sessionId: string, newSession?: SendOptions['newSession'], pick: Pick<SendOptions, 'model' | 'effort'> = {}) {
+  /**
+   * Follows the CLI to a new session id. `/clear`, typed here or on a phone over
+   * Remote Control, starts a new session in the same process (and the Remote
+   * Control link moves with it). The old id goes idle and its view is told
+   * where the conversation went.
+   */
+  function moveRun(run: Run, to: string) {
+    const from = run.sessionId
+    if (runs.get(from) === run) runs.delete(from)
+    runs.set(to, run)
+    run.sessionId = to
+    const back = afterPlan.get(from)
+    if (back) afterPlan.set(to, back)
+    noteMode(to, modes.get(to), run.mode)
+    publish(from, { type: 'status', sessionId: from, status: 'idle', ...modeFields(from, run.mode) })
+    publish(from, { type: 'moved', sessionId: from, to })
+    setStatus(to, run, run.status, run.error)
+    if (run.remote) publish(to, { type: 'remote', sessionId: to, url: run.remote })
+  }
+
+  async function ensureRun(sessionId: string, newSession?: SendOptions['newSession'], pick: Pick<SendOptions, 'model' | 'effort' | 'scheduled'> = {}) {
     const run = runs.get(sessionId)
     if (run) return run
     const mode = modes.get(sessionId)
     // A run starts on the picked model and effort; `default` and `''` leave them to the CLI.
     const model = pick.model && pick.model !== 'default' ? pick.model : undefined
     const effort = pick.effort || undefined
-    if (newSession) return start({ sessionId, resume: false, model, effort, ...newSession, permissionMode: mode ?? newSession.permissionMode })
+    if (newSession)
+      return start({ sessionId, resume: false, model, effort, ...newSession, permissionMode: mode ?? newSession.permissionMode, scheduled: pick.scheduled })
     const info = await getSessionInfo(sessionId)
     if (!info?.cwd) throw new Error('Session not found.')
     return start({ sessionId, resume: true, cwd: info.cwd, model, effort, permissionMode: mode ?? 'default' })
@@ -590,10 +642,10 @@ export function createRunner(publish: (sessionId: string, event: ServerEvent) =>
     return Object.fromEntries([...runs].map(([id, r]) => [id, r.status]))
   }
 
-  /** What the session list marks per run: a question waiting on the user, and plan mode. */
+  /** What the session list marks per run: a question waiting on the user, plan mode, and a phone attached. */
   function flags() {
     return Object.fromEntries(
-      [...runs].map(([id, r]) => [id, { asking: [...r.pending.values()].some((p) => !!p.questions), plan: r.mode === 'plan' }]),
+      [...runs].map(([id, r]) => [id, { asking: [...r.pending.values()].some((p) => !!p.questions), plan: r.mode === 'plan', remote: !!r.remote }]),
     )
   }
 

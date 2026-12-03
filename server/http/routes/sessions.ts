@@ -1,8 +1,8 @@
 import { renameSession, type PermissionMode } from '@anthropic-ai/claude-agent-sdk'
-import { codex, codexThreads, contextScanner, limits, reapStrays, runner } from '../../app'
+import { codex, codexThreads, contextScanner, limits, runner } from '../../app'
 import { supportedCommands, supportedModels } from '../../claude/cli'
 import type { RunStatus } from '../../claude/runner'
-import { endStray, isLiveElsewhere, listAllSessions, manageSession, readSessionMessages, resetSession, strays } from '../../claude/sessions'
+import { isLiveElsewhere, listAllSessions, manageSession, readSessionMessages, resetSession } from '../../claude/sessions'
 import type { Mode as CodexMode } from '../../codex/runner'
 import { codexWindow } from '../../codex/window'
 import { getImage } from '../../core/images'
@@ -18,9 +18,7 @@ export const sessionRoutes: Route = async (req, url) => {
   if (method === 'GET' && pathname === '/api/sessions') {
     const statuses: Record<string, RunStatus> = { ...runner.statuses(), ...codex.statuses() }
     const flags = { ...runner.flags(), ...codex.flags() }
-    const [claudeRows, codexRows, stray] = await Promise.all([listAllSessions(), codexThreads.list(), reapStrays()])
-    // A stray still finishing its turn reads as running here, which it is.
-    for (const s of stray) if (s.busy && !statuses[s.sessionId]) statuses[s.sessionId] = 'running'
+    const [claudeRows, codexRows] = await Promise.all([listAllSessions(), codexThreads.list()])
     const rows = [...claudeRows.map((s) => ({ ...s, provider: 'claude' as const })), ...codexRows]
     rows.sort((a, b) => b.lastModified - a.lastModified)
     return json(
@@ -41,8 +39,6 @@ export const sessionRoutes: Route = async (req, url) => {
     const status = runner.statuses()[sessionId]
     if (status === 'running' || status === 'waiting') return json({ error: 'Stop this turn first, then reset.' }, 409)
     runner.stop(sessionId)
-    const stray = (await strays()).find((s) => s.sessionId === sessionId)
-    if (stray) await endStray(stray.pid)
     try {
       return json(await resetSession(sessionId))
     } catch (err) {
@@ -92,7 +88,6 @@ export const sessionRoutes: Route = async (req, url) => {
 
     // A session that is running here or open in a terminal is never touched: its CLI is still writing the transcript.
     const statuses: Record<string, string> = { ...runner.statuses(), ...codex.statuses() }
-    for (const s of await strays()) if (s.busy) statuses[s.sessionId] ??= 'running'
     const liveElsewhere = new Set((await listAllSessions()).filter((s) => s.livePid !== undefined).map((s) => s.sessionId))
     const done: string[] = []
     const skipped: { sessionId: string; reason: string }[] = []

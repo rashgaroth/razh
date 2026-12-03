@@ -4,6 +4,7 @@ import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } 
 import { CSS } from '@dnd-kit/utilities'
 import { AnimatePresence, motion } from 'motion/react'
 import { useState, type CSSProperties, type ComponentType, type SVGProps } from 'react'
+import IconSchedules from '~icons/solar/alarm-bold-duotone'
 import IconAnalytics from '~icons/solar/chart-2-bold-duotone'
 import IconSessions from '~icons/solar/chat-round-dots-bold-duotone'
 import IconMoon from '~icons/solar/moon-bold-duotone'
@@ -17,7 +18,7 @@ import { useConnected } from '@/lib/ws'
 import { cn } from '@/lib/utils'
 import { UsageRings } from './UsageRings'
 
-export type View = 'sessions' | 'new' | 'analytics' | 'tools' | 'settings'
+export type View = 'sessions' | 'new' | 'schedules' | 'analytics' | 'tools' | 'settings'
 
 /** `hue` is the item's OKLCH hue: its icon color and, when active, its pill tint. */
 type Item = { id: View; label: string; hue: number; Icon: ComponentType<SVGProps<SVGSVGElement>> }
@@ -25,6 +26,7 @@ type Item = { id: View; label: string; hue: number; Icon: ComponentType<SVGProps
 const ITEMS: Record<View, Item> = {
   sessions: { id: 'sessions', label: 'Sessions', hue: 245, Icon: IconSessions },
   new: { id: 'new', label: 'New session', hue: 40, Icon: IconNew },
+  schedules: { id: 'schedules', label: 'Schedules', hue: 140, Icon: IconSchedules },
   analytics: { id: 'analytics', label: 'Analytics', hue: 185, Icon: IconAnalytics },
   tools: { id: 'tools', label: 'MCP & Skills', hue: 95, Icon: IconTools },
   settings: { id: 'settings', label: 'Settings', hue: 305, Icon: IconSettings },

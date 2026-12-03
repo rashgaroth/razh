@@ -121,6 +121,11 @@ export function useLiveSession(sessionId: string | undefined, provider: Provider
         case 'remote':
           setState((s) => ({ ...s, remote: e.url }))
           break
+        case 'moved':
+          // `/clear` (here or from a phone) continues in a new session; the open view follows it.
+          void queryClient.invalidateQueries({ queryKey: ['sessions'] })
+          if (location.hash === `#sessions/${sessionId}`) location.hash = `sessions/${e.to}`
+          break
       }
     })
     return () => {

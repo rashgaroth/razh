@@ -41,7 +41,7 @@ function parents() {
   return map
 }
 
-type Holder = { pid: number; busy: boolean; /** A child of this server: a run from an earlier reload that RAZH lost track of. */ ours: boolean }
+type Holder = { pid: number; /** A child of this server: one of RAZH's own runs, never "open elsewhere". */ ours: boolean }
 
 /**
  * Reads `~/.claude/sessions/<pid>.json`, an undocumented CLI file. Best-effort:
@@ -64,7 +64,7 @@ async function holders(): Promise<Map<string, Holder>> {
         try {
           const marker = JSON.parse(await readFile(join(LIVE_DIR, f), 'utf8'))
           if (typeof marker.sessionId === 'string' && typeof marker.pid === 'number' && isAlive(marker.pid)) {
-            live.set(marker.sessionId, { pid: marker.pid, busy: marker.status === 'busy', ours: parentOf.get(marker.pid) === process.pid })
+            live.set(marker.sessionId, { pid: marker.pid, ours: parentOf.get(marker.pid) === process.pid })
           }
         } catch {
           // Ignore malformed or concurrently rewritten markers.
@@ -78,27 +78,6 @@ async function holders(): Promise<Map<string, Holder>> {
 export async function isLiveElsewhere(sessionId: string) {
   const h = (await holders()).get(sessionId)
   return !!h && !h.ours
-}
-
-/**
- * Runs this server started before a reload (`bun --watch` restarts in the same
- * process, so their CLI children live on, untracked). They are RAZH's own, not
- * a terminal's: never shown as open elsewhere, and ended once idle or when the
- * session is sent to again.
- */
-export async function strays() {
-  return [...(await holders())].filter(([, h]) => h.ours).map(([sessionId, h]) => ({ sessionId, ...h }))
-}
-
-/** Ends a stray run and waits for it to exit, so a new run does not race it on the transcript. */
-export async function endStray(pid: number) {
-  try {
-    process.kill(pid, 'SIGTERM')
-  } catch {
-    return
-  }
-  for (let i = 0; i < 30 && isAlive(pid); i++) await Bun.sleep(100)
-  if (isAlive(pid)) process.kill(pid, 'SIGKILL')
 }
 
 export async function listAllSessions(): Promise<SessionRow[]> {

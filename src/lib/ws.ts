@@ -14,7 +14,12 @@ export type ServerEvent = { sessionId: string } & (
   | { type: 'turn-end'; costUsd?: number; isError: boolean }
   /** Remote Control on this session's run: its claude.ai link, or no url once off. */
   | { type: 'remote'; url?: string }
+  /** `/clear` moved the conversation to a new session id. */
+  | { type: 'moved'; to: string }
 )
+
+/** An app-wide event that belongs to no session: the schedule list changed. */
+export type AppEvent = { type: 'schedules' }
 
 /** What a running agent is doing: thinking, running a tool (by name), writing its reply, or retrying a failed API call. */
 export type Phase = {
@@ -63,6 +68,7 @@ let socket: WebSocket | null = null
 let opened: Promise<WebSocket> | null = null
 let retry = 0
 const listeners = new Set<Listener>()
+const appListeners = new Set<(event: AppEvent) => void>()
 /** sessionId → provider and listener count, replayed after a reconnect. */
 const subscriptions = new Map<string, { provider: Provider; count: number }>()
 
@@ -97,8 +103,9 @@ function connect(): Promise<WebSocket> {
             resolve(ws)
           }
           ws.onmessage = (e) => {
-            const event = JSON.parse(String(e.data)) as ServerEvent
-            listeners.forEach((l) => l(event))
+            const event = JSON.parse(String(e.data)) as ServerEvent | AppEvent
+            if (event.type === 'schedules') appListeners.forEach((l) => l(event))
+            else listeners.forEach((l) => l(event))
           }
           ws.onclose = () => {
             socket = null
@@ -121,6 +128,13 @@ export function listen(listener: Listener) {
   void connect()
   listeners.add(listener)
   return () => void listeners.delete(listener)
+}
+
+/** Hears app-wide events, which every socket gets without subscribing. */
+export function listenApp(listener: (event: AppEvent) => void) {
+  void connect()
+  appListeners.add(listener)
+  return () => void appListeners.delete(listener)
 }
 
 export function subscribe(sessionId: string, provider: Provider) {

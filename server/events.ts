@@ -24,6 +24,14 @@ export function attachServer(s: Server<undefined>) {
   server = s
 }
 
+/** An event for every open tab that belongs to no session: the schedule list changed. */
+export type AppEvent = { type: 'schedules' }
+
+/** Sends an app-wide event to every socket over the `all` topic. */
+export function broadcast(event: AppEvent) {
+  server?.publish('all', JSON.stringify(event))
+}
+
 export function publish(sessionId: string, event: ServerEvent) {
   // Every run here, Claude's or Codex's, reports a status first: that marks the session as RAZH's.
   if (event.type === 'status') driven.add(sessionId)

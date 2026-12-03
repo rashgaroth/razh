@@ -1,3 +1,4 @@
+import IconSchedules from '~icons/solar/alarm-bold-duotone'
 import IconAnalytics from '~icons/solar/chart-2-bold-duotone'
 import IconNew from '~icons/solar/add-circle-bold-duotone'
 import IconMonitor from '~icons/solar/monitor-bold-duotone'
@@ -41,6 +42,9 @@ export function CommandPalette({
         <CommandGroup heading="Actions">
           <CommandItem onSelect={() => onPick({ kind: 'view', view: 'new' })}>
             <IconNew /> New session
+          </CommandItem>
+          <CommandItem onSelect={() => onPick({ kind: 'view', view: 'schedules' })}>
+            <IconSchedules /> Schedules
           </CommandItem>
           <CommandItem onSelect={() => onPick({ kind: 'view', view: 'analytics' })}>
             <IconAnalytics /> Analytics

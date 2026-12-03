@@ -1,13 +1,16 @@
 import { createLimits } from './account/limits'
 import { createContextScanner } from './claude/context'
 import { createRunner } from './claude/runner'
-import { endStray, strays } from './claude/sessions'
 import { createCodexRpc } from './codex/rpc'
 import { createCodexRunner } from './codex/runner'
 import { createCodexThreads } from './codex/threads'
 import { PORT, VITE_PORT } from './config'
 import { createGuard } from './core/guard'
-import { publish } from './events'
+import { broadcast, publish } from './events'
+import { notify } from './schedule/notify'
+import { createScheduler } from './schedule/scheduler'
+import { createScheduleStore } from './schedule/store'
+import { schedulerTools } from './schedule/tools'
 import { createCodexIndexer } from './usage/codexIndexer'
 import { createIndexer } from './usage/indexer'
 
@@ -30,7 +33,21 @@ export async function freshUsage() {
   }
 }
 
-export const runner = createRunner(publish)
+/** Schedules on disk; every change tells open tabs to refetch. */
+export const schedules = createScheduleStore(undefined, () => broadcast({ type: 'schedules' }))
+
+// Every Claude run here reports to the scheduler too (it follows the runs it started), and gets the @Scheduler tools.
+export const runner = createRunner(
+  (sessionId, event) => {
+    publish(sessionId, event)
+    scheduler.observe(sessionId, event)
+  },
+  undefined,
+  (sessionId, cwd) => ({ scheduler: schedulerTools(schedules, scheduler, sessionId, cwd) }),
+)
+
+/** Fires schedules into new sessions; `index.ts` starts its clock. */
+export const scheduler = createScheduler({ store: schedules, send: runner.send, isLive: (id) => id in runner.statuses(), notify })
 // Codex starts on first use, so a Mac without Codex still runs the Claude side. The shared
 // app-server serves listing, history and models; each running thread gets its own (see codex/runner.ts).
 const codexRpc = createCodexRpc()
@@ -40,18 +57,11 @@ export const codexThreads = createCodexThreads(codexRpc)
 export const limits = createLimits(codexRpc)
 export const runners = { claude: runner, codex }
 
-/** Every session running or waiting on the user here, Claude's and Codex's. */
-export const busyCount = () =>
-  Object.values({ ...runner.statuses(), ...codex.statuses() }).filter((s) => s === 'running' || s === 'waiting').length
-
 /**
- * Ends idle runs this server lost track of in a reload, and returns the rest.
- * A busy one is left to finish its turn; it is ended once idle, or when its
- * session is sent to again.
+ * Runs a restart would cut off: running or waiting on the user, Claude's and
+ * Codex's, plus any run a phone is attached to over Remote Control, even idle.
  */
-export async function reapStrays() {
-  const tracked = runner.statuses()
-  const all = (await strays()).filter((s) => !tracked[s.sessionId])
-  await Promise.all(all.filter((s) => !s.busy).map((s) => endStray(s.pid)))
-  return all.filter((s) => s.busy)
+export const busyCount = () => {
+  const remote = runner.flags()
+  return Object.entries({ ...runner.statuses(), ...codex.statuses() }).filter(([id, s]) => s === 'running' || s === 'waiting' || remote[id]?.remote).length
 }

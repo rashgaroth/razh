@@ -45,7 +45,7 @@ Bun.serve  (server/)
    ├─ events.ts     run-event fan-out to socket subscribers, turn state
    ├─ http/         handler.ts (dispatch, error boundary), api.ts, static.ts,
    │                routes/ (one module per area: sessions, account, usage,
-   │                files, git, tools), socket.ts (the live protocol),
+   │                files, git, tools, schedules), socket.ts (the live protocol),
    │                validate.ts and respond.ts
    ├─ claude/       runner.ts (one Agent SDK query() per open session; streams
    │                events, holds approvals, interrupts), sessions.ts (list,
@@ -58,6 +58,9 @@ Bun.serve  (server/)
    │                gh), message.ts (commit and PR messages)
    ├─ fs/           browse.ts (folder picker, @path, pinned places), media.ts
    ├─ tools/        mcp.ts and skills.ts for the MCP & Skills page
+   ├─ schedule/     store.ts (schedules.json), due.ts (cron in local time),
+   │                scheduler.ts (30 s tick, runs and their results),
+   │                tools.ts (the @Scheduler MCP server), notify.ts
    ├─ account/      limits.ts (plan usage, context sizes), login.ts
    ├─ core/         guard, ledger, images, trash and small shared helpers
    ├─ usage/        incremental index of Claude and Codex transcript usage into
@@ -65,6 +68,15 @@ Bun.serve  (server/)
    ├─ dev.ts        dev runner: restarts the server on change, waits for idle
    └─ __tests__/    server tests, mirroring the folders above
 ```
+
+### Schedules
+
+A schedule is a prompt Claude runs in a folder on a cron, each time in a new session. Make one on the Schedules page (with nothing scheduled yet, the page is a single field) or by typing `@Scheduler` in any Claude chat: every Claude run here gets an in-process `scheduler` MCP server. Claude treats a new schedule as a short talk: it asks what is still open (what to do, when, where, how much it may do unattended), restates the schedule, and saves it only after you confirm, through the usual approval card. The page lists schedules, edits them in place, and opens any run's session on the right to keep talking about its result.
+
+- Schedules fire only while RAZH runs. A tick every 30 s checks each one, so a restart or a sleeping Mac takes the same path: an occurrence missed by less than 6 hours runs once when RAZH is back (marked Late); older ones are dropped.
+- A schedule whose last run is still going skips its turn instead of starting a second run.
+- Runs the scheduler starts do not get the scheduler tools, so an unattended run cannot create or change schedules. They default to Bypass, since nobody is there to approve tools; a run that does ask waits and sends a macOS notification, as does every finished or failed run.
+- Cron is read in the Mac's local time zone.
 
 ### Codex
 
@@ -132,6 +144,7 @@ The panel's header switches between **Session** (the boxes above) and **Git**. T
 | `~/.codex/sessions` | Codex rollouts (read through `codex app-server` and for usage) |
 | `~/.razh/usage.db` | Usage index; safe to delete, it is rebuilt from transcripts |
 | `~/.razh/pinned.json` | Pinned folders |
+| `~/.razh/schedules.json` | Schedules and their last 50 runs each |
 | `~/.razh/token` | Local access token |
 
 ## Project layout

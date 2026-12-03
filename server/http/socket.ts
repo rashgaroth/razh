@@ -2,7 +2,6 @@ import type { PermissionMode } from '@anthropic-ai/claude-agent-sdk'
 import type { ServerWebSocket, WebSocketHandler } from 'bun'
 import { codex, runner, runners } from '../app'
 import type { Attachment, Effort, ServerEvent } from '../claude/runner'
-import { endStray, strays } from '../claude/sessions'
 import { SAFE_TYPES } from '../core/images'
 import { topic, turns } from '../events'
 import { errorMessage } from './respond'
@@ -126,11 +125,6 @@ async function onClientMessage(ws: ServerWebSocket<undefined>, raw: string) {
         )
           throw new Error('Invalid new session options.')
         ws.subscribe(topic(sessionId))
-        // A run from before a reload still holds this session: end it, so the new run is the only writer.
-        if (provider === 'claude' && !runner.statuses()[sessionId]) {
-          const stray = (await strays()).find((s) => s.sessionId === sessionId)
-          if (stray) await endStray(stray.pid)
-        }
         // Codex threads are created up front (POST /api/codex/threads), so only Claude takes newSession here.
         if (provider === 'codex') await codex.send(sessionId, msg.text, attachments, { model, effort: effort as string | undefined })
         else
@@ -139,7 +133,8 @@ async function onClientMessage(ws: ServerWebSocket<undefined>, raw: string) {
             permissionMode: msg.permissionMode,
             model,
             effort: effort as Effort | '' | undefined,
-            newSession: ns,
+            // Rebuilt field by field: the runner spreads it into the run's start options, and only the scheduler may set `scheduled`.
+            newSession: ns && { cwd: ns.cwd, model: ns.model, effort: ns.effort, permissionMode: ns.permissionMode },
           })
         return
       }

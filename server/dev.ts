@@ -9,8 +9,9 @@
  *
  * A restart also cuts every run off from the server mid-turn: a question or
  * approval the agent asks then fails at once ("Stream closed"). So before
- * restarting, the runner asks the server over IPC how many runs are running
- * or waiting on the user, and waits until there are none.
+ * restarting, the runner asks the server over IPC how many runs are running,
+ * waiting on the user, or attached to a phone over Remote Control, and waits
+ * until there are none.
  *
  * Usage: bun server/dev.ts [entry]   (entry defaults to server/index.ts)
  */
@@ -58,7 +59,7 @@ function restart() {
   queued = true
   queue = queue.then(async () => {
     for (let n = server ? await busy(server) : 0, told = false; n > 0; n = await busy(server!)) {
-      if (!told) console.log(`[dev] Restart waits for ${n} run(s) to finish or be answered.`)
+      if (!told) console.log(`[dev] Restart waits for ${n} run(s) to finish, be answered, or leave Remote Control.`)
       told = true
       await Bun.sleep(POLL_MS)
     }

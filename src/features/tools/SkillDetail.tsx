@@ -1,10 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
 import IconOpen from '~icons/solar/square-top-down-bold-duotone'
+import { HoldButton } from '@/components/HoldButton'
 import { Markdown } from '@/features/sessions/blocks/Markdown'
 import { api } from '@/lib/api'
 import { shortPath } from '@/lib/format'
 import { errorText, impactText, useRemoveSkill, useUninstallPlugin, type PluginImpact } from './actions'
-import { HoldButton } from './HoldButton'
 import type { Skill } from './model'
 
 const SOURCE: Record<Skill['source'], string> = {

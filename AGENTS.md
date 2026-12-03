@@ -22,7 +22,7 @@ server/
   app.ts        composition root: creates the shared services once
   events.ts     run-event fan-out and turn state
   http/         transport: handler, api, static, routes/, socket, validate, respond
-  <domain>/     claude, codex, git, fs, tools, account, usage, core
+  <domain>/     claude, codex, git, fs, tools, account, usage, schedule, core
   dev.ts        dev runner
   __tests__/    tests, mirroring the folders above
 ```
@@ -60,7 +60,7 @@ Keep the code tidy. Every change should leave the file at least as clean as it w
 src/
   main.tsx        entry: providers and the shell; no logic
   app/            the shell around every page: Shell, Rail, CommandPalette
-  features/       one folder per product area: sessions, analytics, tools, settings
+  features/       one folder per product area: sessions, schedules, analytics, tools, settings
   components/     shared components; shadcn/ui in components/ui/
   hooks/          shared React hooks
   lib/            app-wide infrastructure: api, ws, types, format, theme, utils
@@ -75,7 +75,7 @@ main.tsx → app/ → features/ → components/, hooks/ → lib/
 ```
 
 - `lib/`, `hooks/` and `components/` never import from `features/` or `app/`.
-- A feature may use another feature's module only one way, never in a cycle. Today: `tools` and `settings` use `sessions`, and `sessions` uses `analytics`. Anything a second feature needs that is not tied to the owning feature moves to `components/`, `hooks/` or `lib/`.
+- A feature may use another feature's module only one way, never in a cycle. Today: `tools`, `settings` and `schedules` use `sessions`, and `sessions` uses `analytics`. Anything a second feature needs that is not tied to the owning feature moves to `components/`, `hooks/` or `lib/`.
 - `lib/` holds infrastructure the whole app shares. Logic that belongs to one feature lives in that feature, next to the components that use it, never in `lib/`.
 - A large feature is split into area folders (`sessions/list/`, `chat/`, `blocks/`, `prompts/`, `composer/`, `media/`, `support/`, `new/`). Each folder holds its components (`PascalCase.tsx`) and their logic (`camelCase.ts`) together; there is no per-feature `lib/` or `components/` folder. Hooks used across the feature sit at its root (`useLiveSession.ts`).
 - A feature's state stores (zustand) live in the area folder that owns them (`composer/drafts.ts`), not in a global `stores/` folder.

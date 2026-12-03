@@ -3,13 +3,14 @@ import { json, type Route } from './respond'
 import { accountRoutes } from './routes/account'
 import { fileRoutes } from './routes/files'
 import { gitRoutes } from './routes/git'
+import { scheduleRoutes } from './routes/schedules'
 import { sessionRoutes } from './routes/sessions'
 import { toolRoutes } from './routes/tools'
 import { usageRoutes } from './routes/usage'
 
 /** The REST API under `/api/`: the token bootstrap, then each route module in turn. */
 
-const ROUTES: Route[] = [sessionRoutes, accountRoutes, usageRoutes, fileRoutes, gitRoutes, toolRoutes]
+const ROUTES: Route[] = [sessionRoutes, accountRoutes, usageRoutes, fileRoutes, gitRoutes, toolRoutes, scheduleRoutes]
 
 export async function api(req: Request, url: URL): Promise<Response> {
   if (req.method === 'GET' && url.pathname === '/api/session') {
