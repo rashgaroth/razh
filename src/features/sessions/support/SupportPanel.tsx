@@ -1,13 +1,17 @@
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { lazy, Suspense, useMemo, useState } from 'react'
 import IconSession from '~icons/solar/chat-round-dots-bold-duotone'
+import IconLayers from '~icons/solar/layers-minimalistic-bold-duotone'
 import IconCollapse from '~icons/solar/panel-right-close-bold-duotone'
 import IconGit from '~icons/solar/git-branch-bold-duotone'
+import IconTerminal from '~icons/solar/programming-bold-duotone'
+import { EmptyState } from '@/components/EmptyState'
 import { Segmented } from '@/components/Segmented'
 import { sessionOutputs } from '../media/outputs'
 import { useTrashed } from './trashed'
 import { fileTouches, latestPlan, latestThinking, loadedSkills } from './fromMessages'
 import { api } from '@/lib/api'
+import { useCommand } from '@/lib/commands'
 import type { Block, HistoryMessage, SessionRow } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import type { Timeline } from '../useSessionTimeline'
@@ -16,8 +20,9 @@ import { fileInfoQuery } from '../media/shared'
 import { OutputBox } from './OutputBox'
 import { PlanBox } from './PlanBox'
 import { useRepo, useStatus } from './git/model'
+import { procsOf } from './procs'
 import { SkillsBox } from './SkillsBox'
-import { ShellBox } from './ShellBox'
+import { TerminalPanel } from './TerminalPanel'
 import { ThinkingBox } from './ThinkingBox'
 import { useSessionContext } from './useSessionContext'
 
@@ -27,7 +32,8 @@ type ToolUse = Extract<Block, { type: 'tool_use' }>
 const ActivityBox = lazy(() => import('./ActivityBox'))
 const GitPanel = lazy(() => import('./git/GitPanel'))
 
-type Tab = 'session' | 'git'
+type Tab = 'session' | 'terminal' | 'git'
+const TABS: Tab[] = ['session', 'terminal', 'git']
 const TAB_KEY = 'razh:context-tab'
 
 const isPrompt = (m: HistoryMessage) => m.type === 'user' && m.content.some((b) => b.type === 'text' && b.text.trim())
@@ -44,34 +50,49 @@ function pendingCommands(messages: HistoryMessage[], answered: Set<string>): Too
 }
 
 /**
- * The right-hand column: what surrounds the conversation. Shells the agent
- * runs, media it made, artifacts it published, its latest thinking, and the
- * files it changed.
- * Each box appears only when it has something to show.
+ * The right-hand column: what surrounds the conversation. The Session tab
+ * holds its plan, skills, media, artifacts, latest thinking and changed
+ * files, each box only when it has something to show; the Terminal tab the
+ * commands it runs with their live output; the Git tab the repository.
  */
 export function SupportPanel({
   session,
   timeline,
   open,
   onCollapse,
+  onExpand,
 }: {
   session?: SessionRow
   timeline: Timeline
   open: boolean
   onCollapse: () => void
+  /** Opens the column, for ⌘S and ⌘G while it is hidden. */
+  onExpand: () => void
 }) {
   const { all, results, live } = timeline
   const sessionLive = live.status === 'running' || live.status === 'waiting' || session?.livePid !== undefined
 
-  const context = useSessionContext(session, sessionLive)
+  const [tab, setTabState] = useState<Tab>(() => TABS.find((t) => t === localStorage.getItem(TAB_KEY)) ?? 'session')
+  const pending = sessionLive ? pendingCommands(all, new Set(results.keys())) : []
+  // Foreground output is polled every second while the Terminal tab watches it.
+  const context = useSessionContext(session, sessionLive, open && tab === 'terminal' && pending.length > 0)
   // The Git segment carries the repo's changed-file count; polled slowly here, fast while the Git tab is open.
   const { repo } = useRepo(session?.cwd)
   const changes = useStatus(repo?.path, open && 10_000).data?.files.length ?? 0
-  const [tab, setTab] = useState<Tab>(() => (localStorage.getItem(TAB_KEY) === 'git' ? 'git' : 'session'))
+  const setTab = (v: Tab) => {
+    setTabState(v)
+    localStorage.setItem(TAB_KEY, v)
+  }
+  // ⌘S and ⌘G: show this column on that tab, opening it when hidden.
+  const show = (v: Tab) => {
+    setTab(v)
+    if (!open) onExpand()
+  }
+  useCommand('context-session', () => show('session'))
+  useCommand('context-git', () => show('git'))
+  useCommand('context-terminal', () => show('terminal'))
 
-  const shellList = context.data?.shells ?? []
-  const pending = sessionLive ? pendingCommands(all, new Set(results.keys())) : []
-  const showShell = pending.length > 0 || shellList.some((s) => s.status === 'running') || (sessionLive && shellList.length > 0)
+  const procs = procsOf(pending, context.data?.foreground ?? [], context.data?.shells ?? [])
   const artifacts = context.data?.artifacts ?? []
   const thinking = latestThinking(all)
   const plan = useMemo(() => latestPlan(all, results), [all, results])
@@ -97,7 +118,7 @@ export function SupportPanel({
   // Only files that open: a local one shows once it is known to exist, so a gone file never lists as Missing.
   const infos = useQueries({ queries: mentioned.map(fileInfoQuery) })
   const outputs = mentioned.filter((o, i) => o.remote || infos[i].data?.exists === true)
-  const empty = !showShell && !plan && skills.length === 0 && outputs.length === 0 && artifacts.length === 0 && !thinking && touches.length === 0
+  const empty = !plan && skills.length === 0 && outputs.length === 0 && artifacts.length === 0 && !thinking && touches.length === 0
 
   return (
     <aside
@@ -111,13 +132,18 @@ export function SupportPanel({
       <header className="flex h-16 shrink-0 items-center gap-2 border-b border-hairline px-4">
         <Segmented
           value={tab}
-          onChange={(v) => {
-            setTab(v)
-            localStorage.setItem(TAB_KEY, v)
-          }}
+          onChange={setTab}
           label="Context view"
           options={[
             { value: 'session', label: 'Session', icon: IconSession, iconClass: 'text-unread' },
+            {
+              value: 'terminal',
+              label: 'Terminal',
+              icon: IconTerminal,
+              iconClass: 'box-icon [--h:180]',
+              dot: procs.running.length > 0 ? 'running' : undefined,
+              badgeLabel: `${procs.running.length} running`,
+            },
             { value: 'git', label: 'Git', icon: IconGit, iconClass: 'text-plan', badge: changes, badgeLabel: changes === 1 ? 'change' : 'changes' },
           ]}
         />
@@ -131,17 +157,20 @@ export function SupportPanel({
           <IconCollapse className="size-4" />
         </button>
       </header>
-      {tab === 'git' ? (
+      {tab === 'terminal' ? (
+        <TerminalPanel key={session?.sessionId} running={procs.running} ended={procs.ended} />
+      ) : tab === 'git' ? (
         <Suspense fallback={<div className="flex-1" />}>
           <GitPanel key={session?.cwd} cwd={session?.cwd} live={open} provider={session?.provider ?? 'claude'} />
         </Suspense>
       ) : (
-        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
+        <div className="flex min-h-0 flex-1 flex-col space-y-3 overflow-y-auto p-3">
           {!session || empty ? (
-            <p className="px-1 py-2 text-xs text-ink-3">Shells, plans, skills, output, artifacts, thinking and code changes show up here as the session works.</p>
+            <EmptyState icon={IconLayers} hue={265} title="No context yet">
+              Plans, skills, output, artifacts, thinking and code changes show up here as the session works.
+            </EmptyState>
           ) : (
             <>
-              {showShell && <ShellBox shells={shellList} pending={pending} />}
               {plan && <PlanBox plan={plan} />}
               {skills.length > 0 && <SkillsBox skills={skills} />}
               {outputs.length > 0 && <OutputBox outputs={outputs} cwd={session.cwd} />}

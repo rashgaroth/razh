@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import IconSend from '~icons/solar/arrow-up-bold'
 import IconAlarm from '~icons/solar/alarm-bold-duotone'
 import { hueStyle } from '@/features/sessions/support/hue'
+import { FolderChip } from './FolderChip'
 import { EXAMPLES, useStartAsk } from './start'
 
 const ease = [0.23, 1, 0.32, 1] as const
@@ -14,7 +15,7 @@ const TURN_MS = 3200
  * typed starts a talk with Scheduler, which asks what it needs before it
  * saves anything. The placeholder cycles through examples; Tab takes the one shown.
  */
-export function AskHero({ onStart }: { onStart: (sessionId: string) => void }) {
+export function AskHero({ onStart, onCancel }: { onStart: (sessionId: string) => void; /** Escape on the empty field, where the field opened from a button. */ onCancel?: () => void }) {
   const ask = useStartAsk(onStart)
   const [text, setText] = useState('')
   const [turn, setTurn] = useState(0)
@@ -45,8 +46,8 @@ export function AskHero({ onStart }: { onStart: (sessionId: string) => void }) {
           </p>
         </header>
 
-        <div className="squircle relative flex items-end gap-2 rounded-lg bg-paper-2 p-1.5 pl-3 focus-within:ring-1 focus-within:ring-ink-3/40">
-          <div className="relative min-w-0 flex-1">
+        <div className="squircle flex flex-col gap-1 rounded-lg bg-paper-2 p-1.5 focus-within:ring-1 focus-within:ring-ink-3/40">
+          <div className="relative min-w-0 px-1.5">
             <textarea
               ref={field}
               value={text}
@@ -61,6 +62,7 @@ export function AskHero({ onStart }: { onStart: (sessionId: string) => void }) {
                   e.preventDefault()
                   send()
                 }
+                if (e.key === 'Escape' && !text && onCancel) onCancel()
               }}
               aria-label="Describe a schedule"
               aria-description={`For example: ${example}. Tab fills it in.`}
@@ -68,7 +70,7 @@ export function AskHero({ onStart }: { onStart: (sessionId: string) => void }) {
             />
             {/* A drawn placeholder, so the examples can cross-fade; the real one cannot animate. */}
             {!text && (
-              <div aria-hidden className="pointer-events-none absolute inset-x-0 top-1 flex items-center gap-2 text-sm leading-5 text-ink-3">
+              <div aria-hidden className="pointer-events-none absolute inset-x-1.5 top-1 flex items-center gap-2 text-sm leading-5 text-ink-3">
                 <AnimatePresence mode="popLayout" initial={false}>
                   <motion.span
                     key={turn}
@@ -85,15 +87,20 @@ export function AskHero({ onStart }: { onStart: (sessionId: string) => void }) {
               </div>
             )}
           </div>
-          <button
-            type="button"
-            onClick={send}
-            disabled={!text.trim() || !ask.ready}
-            aria-label="Start"
-            className="squircle pressable grid size-8 shrink-0 place-items-center rounded-md bg-ink text-paper transition-opacity duration-150 disabled:opacity-30"
-          >
-            <IconSend className="size-4" />
-          </button>
+          {/* The toolbar under the text, like the chat composer's: where the talk happens, then Send. */}
+          <div className="flex items-center gap-2">
+            <FolderChip value={ask.cwd} home={ask.home} onChange={ask.setFolder} />
+            <span className="min-w-0 truncate text-2xs text-ink-3">Schedules made here run in this folder.</span>
+            <button
+              type="button"
+              onClick={send}
+              disabled={!text.trim() || !ask.ready}
+              aria-label="Start"
+              className="squircle pressable ml-auto grid size-8 shrink-0 place-items-center rounded-md bg-ink text-paper transition-opacity duration-150 disabled:opacity-30"
+            >
+              <IconSend className="size-4" />
+            </button>
+          </div>
         </div>
 
         <div className="flex flex-wrap justify-center gap-1.5">

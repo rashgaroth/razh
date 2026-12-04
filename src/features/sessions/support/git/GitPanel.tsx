@@ -11,6 +11,7 @@ import IconHistory from '~icons/solar/history-bold-duotone'
 import IconPulls from '~icons/solar/git-pull-request-bold-duotone'
 import IconActions from '~icons/solar/rocket-2-bold-duotone'
 import IconFetch from '~icons/solar/refresh-bold-duotone'
+import { EmptyState } from '@/components/EmptyState'
 import { Segmented } from '@/components/Segmented'
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
 import {
@@ -44,10 +45,20 @@ const TAB_KEY = 'razh:git-tab'
 export default function GitPanel({ cwd, live, provider }: { cwd?: string; live: boolean; provider: Provider }) {
   const { repos, list, repo, pick } = useRepo(cwd)
 
-  if (!cwd) return <Note>Open a session to see its repository.</Note>
+  if (!cwd)
+    return (
+      <EmptyState icon={IconFolderGit} hue={25} title="No session open">
+        Open a session to see its repository.
+      </EmptyState>
+    )
   if (repos.isPending) return <Note>Looking for repositories…</Note>
   if (repos.isError) return <Note error>{gitError(repos.error)}</Note>
-  if (!repo) return <Note>No git repository in {shortPath(cwd)} or the folders right inside it.</Note>
+  if (!repo)
+    return (
+      <EmptyState icon={IconFolderGit} hue={25} title="No git repository">
+        Nothing in <span className="font-mono text-ink-2">{shortPath(cwd)}</span> or the folders right inside it.
+      </EmptyState>
+    )
 
   return (
     <Repository

@@ -1,23 +1,57 @@
 import { useSyncExternalStore } from 'react'
-import type { NewSessionOptions } from '../useLiveSession'
+import type { Attached, NewSessionOptions } from '../useLiveSession'
 import type { Provider, SessionRow } from '@/lib/types'
 
-export type PendingSession = NewSessionOptions & { sessionId: string; provider: Provider; prompt: string; createdAt: number }
+export type PendingSession = NewSessionOptions & {
+  sessionId: string
+  provider: Provider
+  prompt: string
+  createdAt: number
+  /** Images and PDFs sent with the first prompt. */
+  attachments?: Attached[]
+}
 
 /**
  * Sessions created in this tab that have no transcript on disk yet. The chat
  * view sends the first prompt itself (so it sees every streamed event), and
  * shows the pending entry until the session list picks the real one up.
+ *
+ * Kept in sessionStorage too: a reload (or a dev hot update of this module)
+ * would otherwise forget a session opened without a first message, and its
+ * chat would fall back to the empty "pick a session" view with no composer.
+ * `sent` is stored as well, so a reload never sends a first prompt twice.
  */
-const pending = new Map<string, PendingSession & { sent: boolean }>()
+type Entry = PendingSession & { sent: boolean }
+const STORE = 'razh:pending'
+
+function load() {
+  try {
+    return new Map<string, Entry>(JSON.parse(sessionStorage.getItem(STORE) ?? '[]'))
+  } catch {
+    return new Map<string, Entry>()
+  }
+}
+
+// Attachments stay in memory only: their base64 would overflow storage, and their preview URLs die with the page.
+function save() {
+  try {
+    sessionStorage.setItem(STORE, JSON.stringify([...pending].map(([id, p]) => [id, { ...p, attachments: undefined }])))
+  } catch {
+    // Storage full or unavailable: the in-memory map still serves this page.
+  }
+}
+
+const pending = load()
+const sorted = () => [...pending.values()].sort((a, b) => b.createdAt - a.createdAt)
 
 /** Newest first, rebuilt only when a session is added, so it is a stable snapshot for React. */
-let list: PendingSession[] = []
+let list: PendingSession[] = sorted()
 const listeners = new Set<() => void>()
 
 export function addPending(p: PendingSession) {
   pending.set(p.sessionId, { ...p, sent: false })
-  list = [...pending.values()].sort((a, b) => b.createdAt - a.createdAt)
+  save()
+  list = sorted()
   for (const l of listeners) l()
 }
 
@@ -38,6 +72,7 @@ export function takePrompt(sessionId: string) {
   const p = pending.get(sessionId)
   if (!p || p.sent || !p.prompt) return undefined
   p.sent = true
+  save()
   return p
 }
 
@@ -46,6 +81,7 @@ export function takeNewSession(sessionId: string) {
   const p = pending.get(sessionId)
   if (!p || p.sent) return undefined
   p.sent = true
+  save()
   return p
 }
 

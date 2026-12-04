@@ -97,6 +97,9 @@ export function Composer({
   onInterrupt,
   autoFocus,
   lastModel,
+  selection,
+  newSession,
+  blocked,
 }: {
   sessionId: string
   cwd?: string
@@ -117,6 +120,16 @@ export function Composer({
   autoFocus?: boolean
   /** The model the transcript last used, shown until a model is picked. */
   lastModel?: string
+  /**
+   * Model and effort held by the caller instead of remembered per session: the
+   * New session page, where the model list spans every provider and the pick
+   * travels with the first message as the session's options.
+   */
+  selection?: { value: string; effort: string; setModel: (v: string) => void; setEffort: (v: string) => void }
+  /** The composer of a session that does not exist yet: the mode menu shows for Codex too, since a thread takes its policy at start. */
+  newSession?: boolean
+  /** Why sending is not possible yet (no folder picked); shown as the placeholder, and Send stays off. */
+  blocked?: string
 }) {
   const claude = provider === 'claude'
   const agentName = claude ? 'Claude' : 'Codex'
@@ -140,7 +153,9 @@ export function Composer({
   const listId = useId()
   const busy = status === 'running' || status === 'waiting'
   const locked = liveElsewhere && !tookOver
-  const sel = useSessionPick(sessionId, provider, lastModel)
+  const own = useSessionPick(sessionId, provider, lastModel)
+  // A caller-held pick sends nothing itself: the caller starts the session with it.
+  const sel = selection ? { ...selection, send: {} } : own
 
   useEffect(() => {
     if (autoFocus && !locked) ref.current?.focus({ preventScroll: true })
@@ -183,7 +198,16 @@ export function Composer({
     if (!trigger) return []
     if (trigger.kind === '@') {
       const agents = claude ? agentRows(trigger.query) : []
-      return [...agents, ...(files.data ?? []).map((f) => ({ key: f, label: f, group: agents.length ? 'Files' : undefined }))]
+      // The server ends folders in `/`; they lead, under their own label when anything else is listed.
+      const paths = files.data ?? []
+      const folders = paths.filter((p) => p.endsWith('/'))
+      const plain = paths.filter((p) => !p.endsWith('/'))
+      const labelled = agents.length > 0 || (folders.length > 0 && plain.length > 0)
+      return [
+        ...agents,
+        ...folders.map((f) => ({ key: f, label: f, group: labelled ? 'Folders' : undefined })),
+        ...plain.map((f) => ({ key: f, label: f, group: labelled ? 'Files' : undefined })),
+      ]
     }
     return rankCommands(allCommands, trigger.query).map((c) => ({
       key: c.name,
@@ -205,7 +229,7 @@ export function Composer({
         : !files.data
           ? 'Looking…'
           : rows.length === 0
-            ? 'No file matches.'
+            ? 'No file or folder matches.'
             : undefined
       : rows.length === 0
         ? commands.isLoading
@@ -245,6 +269,12 @@ export function Composer({
     if (!trigger || !row) return
     const value = trigger.kind === '/' ? row.key : row.label
     const out = insertToken(text, trigger, value)
+    // Tab on a folder walks into it: no space after the `/`, so the list goes on with what is inside.
+    if (again && trigger.kind === '@' && value.endsWith('/')) {
+      edit(out.text.slice(0, out.caret - 1) + out.text.slice(out.caret), out.caret - 1)
+      setDismissed(undefined)
+      return
+    }
     // Tab on a command leaves a fresh `/` so the next pick can follow.
     if (again && trigger.kind === '/') edit(`${out.text.slice(0, out.caret)}/${out.text.slice(out.caret)}`, out.caret + 1)
     else edit(out.text, out.caret)
@@ -300,7 +330,7 @@ export function Composer({
   const resetChat = () => void onReset?.(current()).then(setProblem)
 
   function submit() {
-    if (locked) return
+    if (locked || blocked) return
     // A trigger character left on its own (after Tab) is not part of the message.
     let value = text.replace(/(^|\s)[/@]\s*$/, '$1').trim()
     let permissionMode: AppMode | undefined
@@ -390,6 +420,7 @@ export function Composer({
             active={activeRow}
             status={listStatus}
             multi={trigger.kind === '/'}
+            opens={trigger.kind === '@' && !!rows[activeRow]?.label.endsWith('/')}
             onPick={(i) => pick(i, false)}
             onHover={setActive}
           />
@@ -541,7 +572,7 @@ export function Composer({
                   }
                   if (e.key === 'Escape' && busy) onInterrupt()
                 }}
-                placeholder={busy ? 'Queue a follow-up, Esc to interrupt' : claude ? `Message ${agentName}, / for skills, @ for files` : `Message ${agentName}`}
+                placeholder={blocked ?? (busy ? 'Queue a follow-up, Esc to interrupt' : claude ? `Message ${agentName}, / for skills, @ for files` : `Message ${agentName}`)}
                 aria-label="Message"
                 aria-controls={showList ? listId : undefined}
                 aria-expanded={showList}
@@ -584,7 +615,7 @@ export function Composer({
             />
 
             {/* One control for the mode; a typed `/plan` shows as Plan for this message. */}
-            {claude && (
+            {(claude || newSession) && (
               <ModeMenu
                 mode={mode}
                 planned={planOn && mode !== 'plan'}
@@ -596,7 +627,7 @@ export function Composer({
             )}
 
             {/* What the next message runs on; a pick holds for the messages after it. */}
-            <ModelPicker compact only={provider} value={sel.value} onChange={sel.setModel} disabled={locked} />
+            <ModelPicker compact only={selection ? undefined : provider} value={sel.value} onChange={sel.setModel} disabled={locked} />
             <EffortPicker compact model={sel.value} value={sel.effort} onChange={sel.setEffort} disabled={locked} />
             <span className="flex-1" />
             {claude && onClear && (
@@ -611,7 +642,7 @@ export function Composer({
             <button
               type="button"
               aria-label={stop ? 'Interrupt' : 'Send'}
-              disabled={locked || (!busy && !canSend)}
+              disabled={locked || !!blocked || (!busy && !canSend)}
               onClick={() => (stop ? onInterrupt() : submit())}
               className="squircle pressable relative grid size-7 shrink-0 place-items-center overflow-hidden rounded-md bg-ink text-paper disabled:opacity-30"
             >

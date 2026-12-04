@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import IconCheck from '~icons/solar/check-read-linear'
 import IconArchive from '~icons/solar/archive-down-minimlistic-bold-duotone'
 import IconUnarchive from '~icons/solar/archive-up-minimlistic-bold-duotone'
 import IconPin from '~icons/solar/pin-bold-duotone'
@@ -17,6 +18,7 @@ import {
 import type { SessionRow } from '@/lib/types'
 import { useHold } from '@/hooks/useHold'
 import { cn } from '@/lib/utils'
+import { TAGS, type TagColor } from './folderTags'
 
 export type ManageAction = 'archive' | 'unarchive' | 'delete'
 export type OnManage = (action: ManageAction, rows: SessionRow[]) => void
@@ -53,6 +55,7 @@ function Menu({
   onManage,
   pin,
   read,
+  tag,
 }: {
   children: ReactNode
   title: string
@@ -60,6 +63,8 @@ function Menu({
   onManage: OnManage
   pin?: { pinned: boolean; toggle: () => void }
   read?: { unread: boolean; toggle: () => void }
+  /** The folder's color tag, for a project's menu. */
+  tag?: { color?: TagColor; pick: (color: TagColor | null) => void }
 }) {
   const free = rows.filter((r) => !isBusy(r))
   const busy = rows.length - free.length
@@ -76,6 +81,33 @@ function Menu({
       <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
       <ContextMenuContent className={content}>
         <ContextMenuLabel className="truncate px-2 pt-1 pb-1.5 text-2xs font-medium text-ink-3">{title}</ContextMenuLabel>
+        {tag && (
+          <>
+            {/* Finder's tag row: picking a color closes the menu; the picked one carries a check. */}
+            <div role="group" aria-label="Folder color" className="flex items-center gap-0.5 px-1 pb-1">
+              {TAGS.map((t) => (
+                <ContextMenuItem
+                  key={t.color}
+                  aria-label={`${t.label}${tag.color === t.color ? ', current' : ''}`}
+                  onSelect={() => tag.pick(t.color)}
+                  className="grid size-6 place-items-center rounded-full p-0 focus:bg-paper-2"
+                >
+                  <span className={cn('grid size-3.5 place-items-center rounded-full', t.dot)}>
+                    {tag.color === t.color && <IconCheck className="size-2.5 text-paper" />}
+                  </span>
+                </ContextMenuItem>
+              ))}
+              {tag.color && (
+                <ContextMenuItem aria-label="Remove color" onSelect={() => tag.pick(null)} className="grid size-6 place-items-center rounded-full p-0 focus:bg-paper-2">
+                  <span className="grid size-3.5 place-items-center rounded-full ring-1 ring-inset ring-hairline">
+                    <span className="h-px w-2.5 -rotate-45 bg-ink-3" />
+                  </span>
+                </ContextMenuItem>
+              )}
+            </div>
+            <ContextMenuSeparator className="bg-hairline" />
+          </>
+        )}
         {pin && (
           <ContextMenuItem className={cn(item, '[&_svg]:text-pin')} onSelect={pin.toggle}>
             {pin.pinned ? <IconUnpin /> : <IconPin />}
@@ -135,9 +167,21 @@ export function SessionMenu({
 }
 
 /** Right-click menu for every listed session of one project. */
-export function GroupMenu({ name, rows, onManage, children }: { name: string; rows: SessionRow[]; onManage: OnManage; children: ReactNode }) {
+export function GroupMenu({
+  name,
+  rows,
+  onManage,
+  tag,
+  children,
+}: {
+  name: string
+  rows: SessionRow[]
+  onManage: OnManage
+  tag: { color?: TagColor; pick: (color: TagColor | null) => void }
+  children: ReactNode
+}) {
   return (
-    <Menu title={name} rows={rows} onManage={onManage}>
+    <Menu title={name} rows={rows} onManage={onManage} tag={tag}>
       {children}
     </Menu>
   )

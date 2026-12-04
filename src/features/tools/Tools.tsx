@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useDefaultLayout } from 'react-resizable-panels'
 import IconSearch from '~icons/solar/magnifer-bold-duotone'
 import IconPlug from '~icons/solar/plug-circle-bold-duotone'
+import { EmptyState } from '@/components/EmptyState'
 import { Segmented } from '@/components/Segmented'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
 import { ProviderIcon } from '@/components/ProviderIcon'
@@ -232,7 +233,11 @@ export function Tools() {
             {tab === 'mcp' && mcp.data?.errors.codex && <p className="px-2 pt-2 text-2xs text-ink-3">Codex: {mcp.data.errors.codex}</p>}
             {tab === 'skills' && skills.isPending && <p className="px-2 py-6 text-xs text-ink-3">Reading skills…</p>}
             {tab === 'skills' && skills.isError && <p className="px-2 py-6 text-xs text-error">Could not read skills. {skills.error.message}</p>}
-            {q && keys.length === 0 && (mcp.data || skills.data) && <p className="px-2 py-6 text-xs text-ink-3">Nothing matches “{q}”.</p>}
+            {q && keys.length === 0 && (mcp.data || skills.data) && (
+              <EmptyState icon={IconSearch} hue={250} title="No match">
+                Nothing matches “{q}”.
+              </EmptyState>
+            )}
 
             {tab === 'mcp' &&
               servers.map((g) => (
@@ -320,11 +325,10 @@ export function Tools() {
               ) : skill ? (
                 <SkillDetail skill={skill} cwd={ctx.cwd} impact={impact} />
               ) : (
-                <div className="grid h-[60vh] place-items-center text-center text-ink-3">
-                  <div className="space-y-2">
-                    <IconPlug className="mx-auto size-8" />
-                    <p className="text-xs">Pick a server or a skill to preview it.</p>
-                  </div>
+                <div className="flex h-[60vh]">
+                  <EmptyState icon={IconPlug} hue={200} title="Nothing picked">
+                    Pick a server or a skill to preview it.
+                  </EmptyState>
                 </div>
               )}
             </motion.div>

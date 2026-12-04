@@ -7,6 +7,7 @@ import { createCodexThreads } from './codex/threads'
 import { PORT, VITE_PORT } from './config'
 import { createGuard } from './core/guard'
 import { broadcast, publish } from './events'
+import { createFolderTags } from './fs/tags'
 import { notify } from './schedule/notify'
 import { createScheduler } from './schedule/scheduler'
 import { createScheduleStore } from './schedule/store'
@@ -20,6 +21,9 @@ import { createIndexer } from './usage/indexer'
  */
 
 export const guard = createGuard([PORT, VITE_PORT])
+
+/** Finder-style color tags on project folders. */
+export const folderTags = createFolderTags()
 
 export const usage = createIndexer()
 const codexUsage = createCodexIndexer(usage.db)

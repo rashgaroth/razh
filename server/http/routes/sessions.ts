@@ -122,12 +122,12 @@ export const sessionRoutes: Route = async (req, url) => {
     const id = context[1]
     if (url.searchParams.get('provider') === 'codex') {
       const window = await codexWindow(id)
-      return json({ shells: [], artifacts: [], window })
+      return json({ shells: [], foreground: [], artifacts: [], window })
     }
     const live = id in runner.statuses() || (await isLiveElsewhere(id))
-    const { shells, artifacts, usage } = await contextScanner.list(id, live)
+    const { shells, foreground, artifacts, usage } = await contextScanner.list(id, live)
     const size = usage?.model ? await limits.claudeWindow(usage.model) : undefined
-    return json({ shells, artifacts, window: usage && size ? { used: usage.used, size, model: usage.model, compacted: usage.compacted } : undefined })
+    return json({ shells, foreground, artifacts, window: usage && size ? { used: usage.used, size, model: usage.model, compacted: usage.compacted } : undefined })
   }
 
   const messages = pathname.match(/^\/api\/sessions\/([0-9a-f-]{36})\/messages$/)

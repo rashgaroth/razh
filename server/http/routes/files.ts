@@ -1,5 +1,7 @@
+import { folderTags } from '../../app'
 import { chooseFolder, complete, findFiles, listDir, places, setPinned } from '../../fs/browse'
 import { fileInfo, reveal, serveFile, trashMedia } from '../../fs/media'
+import { isTagColor } from '../../fs/tags'
 import { body, errorMessage, json, type Route } from '../respond'
 import { isDir } from '../validate'
 
@@ -53,6 +55,14 @@ export const fileRoutes: Route = async (req, url) => {
     if (typeof b?.path !== 'string' || typeof b.pinned !== 'boolean') return json({ error: 'Invalid body.' }, 400)
     await setPinned(b.path, b.pinned)
     return json({ ok: true })
+  }
+
+  if (method === 'GET' && pathname === '/api/fs/tags') return json(folderTags.all())
+  if (method === 'POST' && pathname === '/api/fs/tags') {
+    const b = await body<{ path?: unknown; color?: unknown }>(req)
+    if (typeof b?.path !== 'string' || !b.path.startsWith('/') || b.path.length > 4096 || (b.color !== null && !isTagColor(b.color)))
+      return json({ error: 'Invalid body.' }, 400)
+    return json(folderTags.set(b.path, b.color))
   }
 
   return undefined

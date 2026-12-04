@@ -76,6 +76,21 @@ export type ServerEvent =
   | { type: 'turn-end'; sessionId: string; costUsd?: number; isError: boolean; result?: string }
   /** Remote Control on this run: the claude.ai link a phone opens, or no url once it is off. */
   | { type: 'remote'; sessionId: string; url?: string }
+  /**
+   * Claude Code compacting the conversation (`/compact` or automatic): `running` from its start (`since`),
+   * then `done` with the token counts before and after, or `failed`. The CLI reports no progress in between.
+   */
+  | {
+      type: 'compact'
+      sessionId: string
+      state: 'running' | 'done' | 'failed'
+      since?: number
+      trigger?: 'manual' | 'auto'
+      preTokens?: number
+      postTokens?: number
+      durationMs?: number
+      error?: string
+    }
   /** `/clear` (from here or a phone) moved the run to a new session id; the view follows it there. */
   | { type: 'moved'; sessionId: string; to: string }
 
@@ -129,6 +144,8 @@ type Run = {
   idleTimer?: ReturnType<typeof setTimeout>
   /** The claude.ai link while Remote Control is on. */
   remote?: string
+  /** When a compaction started, while one runs. */
+  compacting?: number
 }
 
 /**
@@ -265,9 +282,32 @@ export function createRunner(
     if (status === 'idle' && !run.remote) run.idleTimer = setTimeout(() => stop(sessionId), IDLE_MS)
   }
 
+  /** Ends a running compaction: `done` with what the boundary reports, or `failed`. */
+  function compacted(sessionId: string, run: Run, end: Omit<Extract<ServerEvent, { type: 'compact' }>, 'type' | 'sessionId'>) {
+    if (run.compacting === undefined) return
+    const since = run.compacting
+    run.compacting = undefined
+    publish(sessionId, { type: 'compact', sessionId, ...end, durationMs: end.durationMs ?? Date.now() - since })
+  }
+
   function forward(sessionId: string, run: Run, msg: SDKMessage) {
     // Subagent traffic stays out of the main transcript view.
     if ('parent_tool_use_id' in msg && msg.parent_tool_use_id) return
+
+    // Compaction: the CLI says when it starts and how it ended, and the boundary it writes carries the sizes.
+    if (msg.type === 'system' && msg.subtype === 'status') {
+      if (msg.status === 'compacting' && run.compacting === undefined) {
+        run.compacting = Date.now()
+        publish(sessionId, { type: 'compact', sessionId, state: 'running', since: run.compacting })
+      } else if (msg.status !== 'compacting' && msg.compact_result === 'failed') {
+        compacted(sessionId, run, { state: 'failed', error: msg.compact_error })
+      }
+    }
+    if (msg.type === 'system' && msg.subtype === 'compact_boundary') {
+      const m = msg.compact_metadata
+      compacted(sessionId, run, { state: 'done', trigger: m.trigger, preTokens: m.pre_tokens, postTokens: m.post_tokens, durationMs: m.duration_ms })
+      return
+    }
 
     // The CLI reports its mode at start and whenever it changes (e.g. leaving plan mode after approval).
     if (msg.type === 'system' && (msg.subtype === 'init' || msg.subtype === 'status') && msg.permissionMode && msg.permissionMode !== run.mode) {
@@ -323,6 +363,8 @@ export function createRunner(
       return
     }
     if (msg.type === 'result') {
+      // A compaction that never wrote its boundary still ends with the turn.
+      compacted(sessionId, run, { state: msg.is_error ? 'failed' : 'done' })
       publish(sessionId, {
         type: 'turn-end',
         sessionId,
@@ -420,11 +462,14 @@ export function createRunner(
           forward(run.sessionId, run, msg)
         }
         // A run stopped on purpose (or replaced by a restart) has nothing more to report.
+        // A run that ends mid-compaction (stopped, replaced) never finishes it.
+        compacted(run.sessionId, run, { state: 'failed', error: 'The run ended before compacting finished.' })
         if (runs.get(run.sessionId) !== run) return
         runs.delete(run.sessionId)
         remoteGone(run.sessionId, run)
         setStatus(run.sessionId, run, 'idle')
       } catch (err) {
+        compacted(run.sessionId, run, { state: 'failed', error: err instanceof Error ? err.message : String(err) })
         if (runs.get(run.sessionId) !== run) return
         runs.delete(run.sessionId)
         remoteGone(run.sessionId, run)
@@ -630,6 +675,7 @@ export function createRunner(
     return [
       { type: 'status', sessionId, status: run.status, error: run.error, ...modeFields(sessionId, run.mode) },
       ...(run.remote ? [{ type: 'remote' as const, sessionId, url: run.remote }] : []),
+      ...(run.compacting !== undefined ? [{ type: 'compact' as const, sessionId, state: 'running' as const, since: run.compacting }] : []),
       ...[...run.pending.values()].map(({ resolve: _r, suggestions: _s, ...approval }) => ({
         type: 'approval' as const,
         sessionId,

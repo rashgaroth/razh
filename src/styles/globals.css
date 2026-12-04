@@ -33,6 +33,14 @@
   /* Count badges: the same red and near-white in both themes, so the number always holds AA. */
   --badge: oklch(0.58 0.19 27);
   --badge-fg: oklch(0.99 0.003 70);
+  /* Folder color tags, Finder's seven: marks on project folders (dots, a header edge), never text color. */
+  --tag-red: oklch(0.63 0.2 27);
+  --tag-orange: oklch(0.71 0.17 55);
+  --tag-yellow: oklch(0.8 0.16 92);
+  --tag-green: oklch(0.66 0.16 150);
+  --tag-blue: oklch(0.62 0.16 252);
+  --tag-purple: oklch(0.6 0.17 305);
+  --tag-gray: oklch(0.62 0.01 70);
   /* Session tab marks: provider identity plus the pin. Icons only, never text. */
   --brand-claude: oklch(0.63 0.14 40);
   --brand-codex: oklch(0.55 0.17 275);
@@ -114,6 +122,13 @@
 }
 
 .dark {
+  --tag-red: oklch(0.68 0.19 27);
+  --tag-orange: oklch(0.75 0.16 55);
+  --tag-yellow: oklch(0.84 0.15 92);
+  --tag-green: oklch(0.72 0.15 150);
+  --tag-blue: oklch(0.7 0.14 252);
+  --tag-purple: oklch(0.68 0.15 305);
+  --tag-gray: oklch(0.66 0.01 70);
   --paper: oklch(0.175 0.004 var(--hue));
   --paper-2: oklch(0.205 0.005 var(--hue));
   --paper-3: oklch(0.25 0.006 var(--hue));
@@ -182,6 +197,13 @@
   --color-error: var(--status-error);
   --color-badge: var(--badge);
   --color-badge-fg: var(--badge-fg);
+  --color-tag-red: var(--tag-red);
+  --color-tag-orange: var(--tag-orange);
+  --color-tag-yellow: var(--tag-yellow);
+  --color-tag-green: var(--tag-green);
+  --color-tag-blue: var(--tag-blue);
+  --color-tag-purple: var(--tag-purple);
+  --color-tag-gray: var(--tag-gray);
   --color-claude: var(--brand-claude);
   --color-codex: var(--brand-codex);
   --color-claude-on-ink: var(--brand-claude-on-ink);
@@ -331,6 +353,28 @@
 }
 .mark-codex > * {
   animation: mark-turn 2.4s linear infinite;
+}
+
+/* Find in a session (⌘F): every match on a soft yellow wash, the current one on solid amber with dark text in both themes. */
+::highlight(razh-find) {
+  background-color: color-mix(in oklch, var(--tag-yellow) 40%, transparent);
+}
+::highlight(razh-find-current) {
+  background-color: var(--status-waiting);
+  color: oklch(0.2 0.006 70);
+}
+
+/* A light gliding through a compaction's progress fill while it runs; stopped under reduced motion with the rest. */
+.compact-glide {
+  animation: compact-glide 1.6s var(--ease-in-out) infinite;
+}
+@keyframes compact-glide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -571,6 +615,37 @@
 }
 .dark .box-icon {
   color: oklch(0.76 0.11 var(--h));
+}
+
+/* Empty states (`EmptyState`): the icon sits on a faint tile of its own hue, and the block settles in once. */
+.empty-tile {
+  background-color: oklch(0.95 0.03 var(--h));
+  box-shadow: inset 0 0 0 1px oklch(0.55 0.13 var(--h) / 0.12);
+}
+.dark .empty-tile {
+  background-color: oklch(0.3 0.05 var(--h));
+  box-shadow: inset 0 0 0 1px oklch(0.76 0.11 var(--h) / 0.12);
+}
+.empty-state {
+  transition:
+    opacity 240ms var(--ease-out),
+    transform 240ms var(--ease-out);
+}
+@starting-style {
+  .empty-state {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .empty-state {
+    transition: opacity 240ms var(--ease-out);
+  }
+  @starting-style {
+    .empty-state {
+      transform: none;
+    }
+  }
 }
 
 .dark .rail-icon {

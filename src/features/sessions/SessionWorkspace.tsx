@@ -78,6 +78,7 @@ export function SessionWorkspace({ session, onOpenSession }: { session?: Session
           timeline={timeline}
           onOpenSession={onOpenSession}
           meter={window && session && <ContextRing window={window} provider={session.provider} />}
+          contextWindow={window}
           headerEnd={toggle}
         />
       </ResizablePanel>
@@ -93,7 +94,13 @@ export function SessionWorkspace({ session, onOpenSession }: { session?: Session
         onResize={(size) => setSideOpen(size.inPixels > 0)}
         className="overflow-hidden"
       >
-        <SupportPanel session={session} timeline={timeline} open={sideOpen} onCollapse={() => glide(() => side.current?.collapse())} />
+        <SupportPanel
+          session={session}
+          timeline={timeline}
+          open={sideOpen}
+          onCollapse={() => glide(() => side.current?.collapse())}
+          onExpand={() => glide(() => side.current?.expand())}
+        />
       </ResizablePanel>
     </>
   )

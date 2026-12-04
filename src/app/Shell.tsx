@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { AnimatePresence, motion } from 'motion/react'
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useDefaultLayout } from 'react-resizable-panels'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
 import { Analytics } from '@/features/analytics/Analytics'
@@ -12,8 +12,10 @@ import { Settings } from '@/features/settings/Settings'
 import { Tools } from '@/features/tools/Tools'
 import { SessionWorkspace } from '@/features/sessions/SessionWorkspace'
 import { api } from '@/lib/api'
+import { runCommand } from '@/lib/commands'
 import type { SessionRow } from '@/lib/types'
 import { CommandPalette } from './CommandPalette'
+import { hotkeyFor, type HotkeyId } from './hotkeys'
 import { Rail, type View } from './Rail'
 
 /** View and selected session live in the hash so reloads and back/forward keep your place. */
@@ -44,12 +46,48 @@ export function Shell() {
   const pending = getPending(session)
   const current: SessionRow | undefined = sessions.data?.find((s) => s.sessionId === session) ?? (pending && pendingRow(pending))
 
+  // The session last open on the Sessions page, so a shortcut from another page returns to it.
+  const lastSession = useRef<string>(undefined)
+  useEffect(() => {
+    if (view === 'sessions') lastSession.current = session
+  }, [view, session])
+  const toSessions = () => view !== 'sessions' && go('sessions', lastSession.current)
+
+  /** Carries out a shortcut; returns false when it does not apply here and the browser keeps the key. */
+  function runHotkey(id: HotkeyId) {
+    switch (id) {
+      case 'palette':
+        setPaletteOpen((v) => !v)
+        return true
+      case 'schedules':
+        go('schedules')
+        return true
+      case 'search-sessions':
+        toSessions()
+        runCommand('search-sessions')
+        return true
+      case 'git':
+      case 'session-panel':
+      case 'terminal-panel':
+        toSessions()
+        runCommand(id === 'git' ? 'context-git' : id === 'terminal-panel' ? 'context-terminal' : 'context-session')
+        return true
+      case 'find':
+        // Only a chat has something to find; elsewhere the browser's own find stays.
+        if (view !== 'sessions' || !current) return false
+        runCommand('find-in-session')
+        return true
+    }
+  }
+  const hotkeys = useRef(runHotkey)
+  useLayoutEffect(() => {
+    hotkeys.current = runHotkey
+  })
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault()
-        setPaletteOpen((v) => !v)
-      }
+      const id = hotkeyFor(e)
+      if (id && hotkeys.current(id)) e.preventDefault()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -95,9 +133,11 @@ export function Shell() {
         open={paletteOpen}
         onOpenChange={setPaletteOpen}
         sessions={sessions.data ?? []}
+        canFind={view === 'sessions' && !!current}
         onPick={(target) => {
           setPaletteOpen(false)
           if (target.kind === 'session') go('sessions', target.id)
+          else if (target.kind === 'hotkey') runHotkey(target.id)
           else go(target.view)
         }}
       />

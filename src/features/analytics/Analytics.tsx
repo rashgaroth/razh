@@ -1,6 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
 import { AnimatePresence, motion } from 'motion/react'
 import { useMemo, useState } from 'react'
+import IconChart from '~icons/solar/chart-2-bold-duotone'
+import { EmptyState } from '@/components/EmptyState'
 import { Segmented } from '@/components/Segmented'
 import { ProviderIcon } from '@/components/ProviderIcon'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -46,15 +48,18 @@ const tokensOf = (t: Totals) => t.input + t.output + t.cacheWrite + t.cacheRead
 function BarList({
   title,
   rows,
+  ready,
 }: {
   title: string
+  /** The range has loaded, so an empty list means no usage rather than not yet known. */
+  ready: boolean
   rows: { key: string; label: string; sub?: string; value: number; detail: string; estimate?: boolean; unpriced?: boolean }[]
 }) {
   const max = Math.max(0, ...rows.map((r) => r.value))
   return (
     <section>
       <h2 className="pb-2 text-2xs font-medium tracking-wide text-ink-3 uppercase">{title}</h2>
-      {rows.length === 0 && <p className="text-xs text-ink-3">No usage in this range.</p>}
+      {ready && rows.length === 0 && <EmptyState icon={IconChart} hue={225} title="No usage in this range" />}
       <ul className="space-y-1">
         {rows.map((r, i) => (
           <Tooltip key={r.key}>
@@ -206,6 +211,7 @@ export function Analytics({ onOpenSession }: { onOpenSession: (id: string) => vo
         <div className="grid gap-8 md:grid-cols-2">
           <BarList
             title="By model"
+            ready={!!r}
             rows={(r?.byModel ?? []).map((m) => ({
               key: m.model,
               label: modelName(m.model),
@@ -217,6 +223,7 @@ export function Analytics({ onOpenSession }: { onOpenSession: (id: string) => vo
           />
           <BarList
             title="By project"
+            ready={!!r}
             rows={(r?.byProject ?? []).map((p) => ({
               key: p.cwd ?? 'unknown',
               label: projectName(p.cwd ?? undefined),
@@ -269,6 +276,7 @@ export function Analytics({ onOpenSession }: { onOpenSession: (id: string) => vo
                 ))}
               </tbody>
             </table>
+            {r && r.topSessions.length === 0 && <EmptyState icon={IconChart} hue={225} title="No sessions in this range" />}
           </div>
         </section>
       </div>

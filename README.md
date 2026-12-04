@@ -78,6 +78,20 @@ A schedule is a prompt Claude runs in a folder on a cron, each time in a new ses
 - Runs the scheduler starts do not get the scheduler tools, so an unattended run cannot create or change schedules. They default to Bypass, since nobody is there to approve tools; a run that does ask waits and sends a macOS notification, as does every finished or failed run.
 - Cron is read in the Mac's local time zone.
 
+### Shortcuts
+
+| Keys | Does |
+| --- | --- |
+| ⌘K | Command palette (lists the shortcuts below too) |
+| ⌘F | Find in the open session: plain, whole word (⌥W) or regex (⌥R), match case (⌥C); Enter / ⇧Enter step through matches |
+| ⌘⇧F | Search sessions in the sidebar |
+| ⌘S | Context panel, Session tab (opens the panel if hidden) |
+| ⌘J | Context panel, Terminal tab: running commands and their live output |
+| ⌘G | Context panel, Git tab |
+| ⌘⇧S | Schedules |
+
+Shortcuts are one table (`src/app/hotkeys.ts`) the shell and the palette both read. ⌘F falls back to the browser's find on pages without a chat.
+
 ### Codex
 
 - Codex runs through `codex app-server` (experimental JSON-RPC over stdio). One shared app-server process lists threads, reads history and lists models; each running thread gets its own process.
@@ -145,6 +159,7 @@ The panel's header switches between **Session** (the boxes above) and **Git**. T
 | `~/.razh/usage.db` | Usage index; safe to delete, it is rebuilt from transcripts |
 | `~/.razh/pinned.json` | Pinned folders |
 | `~/.razh/schedules.json` | Schedules and their last 50 runs each |
+| `~/.razh/folder-tags.json` | Color tags on project folders |
 | `~/.razh/token` | Local access token |
 
 ## Project layout

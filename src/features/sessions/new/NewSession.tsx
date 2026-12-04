@@ -1,16 +1,17 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { AnimatePresence, motion } from 'motion/react'
 import { useDeferredValue, useEffect, useRef, useState } from 'react'
-import IconSend from '~icons/solar/arrow-up-bold-duotone'
 import IconBranch from '~icons/solar/branching-paths-down-bold-duotone'
 import IconColumns from '~icons/solar/folder-path-connect-bold-duotone'
 import IconPin from '~icons/solar/pin-bold-duotone'
 import { api } from '@/lib/api'
 import { tilde, timeAgo } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { Composer } from '../composer/Composer'
+import { useDrafts } from '../composer/drafts'
+import { TagDot } from '../list/FolderTag'
+import type { AppMode, Attached } from '../useLiveSession'
 import { FolderColumns } from './FolderColumns'
-import { ModeSwitch } from './ModeSwitch'
-import { EffortPicker, ModelPicker } from './ModelPicker'
 import { useModelInfo } from './models'
 import { PathField, type DirEntry } from './PathField'
 import { addPending } from './pending'
@@ -21,6 +22,7 @@ type Places = { home: string; pinned: Place[]; recent: Place[] }
 type Listing = { path: string; parent: string | null; git: boolean; entries: DirEntry[] }
 
 const ease = [0.23, 1, 0.32, 1] as const
+const DRAFT_KEY = 'razh:new-session-draft'
 function PlaceRow({ place, home, pinned, onPick, onPin }: { place: Place; home: string; pinned: boolean; onPick: () => void; onPin: () => void }) {
   return (
     <li className="group relative">
@@ -30,7 +32,10 @@ function PlaceRow({ place, home, pinned, onPick, onPin }: { place: Place; home: 
         className="pressable flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left hover:bg-paper-2"
       >
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-xs font-medium">{place.name}</span>
+          <span className="flex items-center gap-1.5">
+            <span className="truncate text-xs font-medium">{place.name}</span>
+            <TagDot path={place.path} className="size-1.5" />
+          </span>
           <span className="block truncate font-mono text-2xs text-ink-3">{tilde(place.path, home)}</span>
         </span>
         <span className="shrink-0 text-right text-2xs text-ink-3 tabular">
@@ -62,14 +67,20 @@ export function NewSession({ onStart }: { onStart: (sessionId: string) => void }
   const [model, setModel] = useState(prefs.model)
   const [mode, setMode] = useState<Mode>(prefs.mode)
   const [effortPref, setEffort] = useState(prefs.effort)
-  const [prompt, setPrompt] = useState('')
+  // The composer's draft lives under the id the new session will take; kept for this tab until it starts.
+  const [draftId] = useState(() => {
+    const id = sessionStorage.getItem(DRAFT_KEY) ?? crypto.randomUUID()
+    sessionStorage.setItem(DRAFT_KEY, id)
+    return id
+  })
   const [starting, setStarting] = useState(false)
   const [startError, setStartError] = useState<string>()
   const { provider, model: modelId } = parseModel(model)
   // A saved effort the picked model does not offer falls back to the model's default.
   const effort = useModelInfo(model)?.supportedEffortLevels?.includes(effortPref) ? effortPref : undefined
   const pathRef = useRef<HTMLInputElement>(null)
-  const promptRef = useRef<HTMLTextAreaElement>(null)
+  const composerRef = useRef<HTMLDivElement>(null)
+  const focusComposer = () => composerRef.current?.querySelector('textarea')?.focus({ preventScroll: true })
 
   const places = useQuery({ queryKey: ['places'], queryFn: () => api<Places>('/api/fs/places') })
   const home = places.data?.home ?? ''
@@ -84,7 +95,6 @@ export function NewSession({ onStart }: { onStart: (sessionId: string) => void }
   })
   const cwd = target && folder.isSuccess ? folder.data.path : undefined
   const isGit = !!cwd && folder.data?.git
-  const canStart = !!cwd && prompt.trim().length > 0 && !starting
 
   useEffect(() => {
     pathRef.current?.focus({ preventScroll: true })
@@ -101,14 +111,17 @@ export function NewSession({ onStart }: { onStart: (sessionId: string) => void }
 
   function pick(abs: string) {
     setPath(`${tilde(abs, home)}`)
-    promptRef.current?.focus({ preventScroll: true })
+    focusComposer()
   }
 
-  async function start() {
-    if (!canStart || !cwd) return
+  /** Starts the session with the composer's first message; a typed `/plan` starts it planning. */
+  async function start(text: string, attachments: Attached[], typedMode?: AppMode) {
+    if (!cwd || starting) return
+    const permissionMode = typedMode ?? mode
     savePrefs({ model, mode, effort: effortPref })
     setStartError(undefined)
-    let sessionId: string = crypto.randomUUID()
+    // Claude takes the draft's id, so what was picked or typed under it carries straight over.
+    let sessionId: string = draftId
     if (provider === 'codex') {
       // Codex assigns thread ids, so the thread is created before the chat opens.
       setStarting(true)
@@ -116,16 +129,19 @@ export function NewSession({ onStart }: { onStart: (sessionId: string) => void }
         const res = await api<{ sessionId: string }>('/api/codex/threads', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ cwd, model: modelId, effort, permissionMode: mode }),
+          body: JSON.stringify({ cwd, model: modelId, effort, permissionMode }),
         })
         sessionId = res.sessionId
       } catch (err) {
         setStartError(err instanceof Error ? err.message.replace(/^\d+ /, '') : 'Could not start Codex.')
         setStarting(false)
+        // The composer cleared on send; put the message back so nothing is lost.
+        useDrafts.getState().setText(draftId, text)
         return
       }
     }
-    addPending({ sessionId, provider, cwd, model: modelId, effort, permissionMode: mode, prompt: prompt.trim(), createdAt: Date.now() })
+    addPending({ sessionId, provider, cwd, model: modelId, effort, permissionMode, prompt: text, attachments, createdAt: Date.now() })
+    sessionStorage.removeItem(DRAFT_KEY)
     onStart(sessionId)
   }
 
@@ -136,13 +152,13 @@ export function NewSession({ onStart }: { onStart: (sessionId: string) => void }
       <div className="mx-auto flex max-w-2xl flex-col gap-6 px-6 pt-16 pb-10">
         <header className="space-y-1">
           <h1 className="text-lg font-semibold">New session</h1>
-          <p className="text-xs text-ink-3">Pick a folder, choose how Claude may work, then say what you need.</p>
+          <p className="text-xs text-ink-3">Pick a folder, then say what you need. Model, effort and mode sit in the composer, as in a chat.</p>
         </header>
 
         <section className="space-y-2">
           <div className="flex items-start gap-2">
             <div className="flex-1">
-              <PathField ref={pathRef} value={path} home={home} onChange={setPath} onConfirm={() => promptRef.current?.focus({ preventScroll: true })} />
+              <PathField ref={pathRef} value={path} home={home} onChange={setPath} onConfirm={focusComposer} />
             </div>
             <button
               type="button"
@@ -232,51 +248,25 @@ export function NewSession({ onStart }: { onStart: (sessionId: string) => void }
           </AnimatePresence>
         </section>
 
-        <section className="flex flex-wrap items-start gap-3">
-          <ModelPicker value={model} onChange={setModel} />
-          <EffortPicker model={model} value={effortPref} onChange={setEffort} />
-          <ModeSwitch value={mode} onChange={setMode} provider={provider} />
-        </section>
-
-        <motion.div
-          layoutId="composer-box"
-          transition={{ duration: 0.3, ease }}
-          className="squircle flex items-end gap-2 rounded-lg bg-paper-2 p-1.5 pl-3 focus-within:ring-1 focus-within:ring-ink-3/40"
-        >
-          <textarea
-            ref={promptRef}
-            value={prompt}
-            rows={2}
-            onChange={(e) => setPrompt(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                e.preventDefault()
-                void start()
-              }
-            }}
-            placeholder={cwd ? `What should Claude do in ${cwd.split('/').pop()}?` : 'Pick a folder first'}
-            aria-label="First message"
-            className="max-h-72 min-h-12 flex-1 resize-none bg-transparent py-1 text-sm leading-5 outline-none [field-sizing:content] placeholder:text-ink-3"
+        {/* The chat's own composer: model, effort and mode live in its toolbar, the same controls as in a session. */}
+        <div ref={composerRef} className="-mx-6">
+          <Composer
+            sessionId={draftId}
+            cwd={cwd}
+            provider={provider}
+            status="idle"
+            mode={mode}
+            liveElsewhere={false}
+            canCompact={false}
+            newSession
+            selection={{ value: model, effort: effortPref, setModel, setEffort }}
+            blocked={starting ? 'Starting…' : !cwd ? 'Pick a folder first' : undefined}
+            onSend={(text, opts) => void start(text, opts.attachments ?? [], opts.permissionMode)}
+            onSetMode={setMode}
+            onSetAfterPlan={setMode}
+            onInterrupt={() => {}}
           />
-          <button
-            type="button"
-            onClick={start}
-            disabled={!canStart}
-            aria-label={starting ? 'Starting session' : 'Start session'}
-            aria-busy={starting}
-            className="squircle pressable grid size-8 shrink-0 place-items-center rounded-md bg-ink text-paper transition-opacity duration-150 disabled:opacity-30"
-          >
-            {starting ? (
-              <motion.span
-                className="size-3.5 rounded-full border-2 border-paper/30 border-t-paper"
-                animate={{ rotate: 360 }}
-                transition={{ duration: 0.7, repeat: Infinity, ease: 'linear' }}
-              />
-            ) : (
-              <IconSend className="size-4" />
-            )}
-          </button>
-        </motion.div>
+        </div>
         <AnimatePresence>
           {startError && (
             <motion.p
@@ -285,7 +275,7 @@ export function NewSession({ onStart }: { onStart: (sessionId: string) => void }
               animate={{ opacity: 1, transform: 'translateY(0px)' }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.18, ease }}
-              className="-mt-3 text-xs text-error"
+              className="-mt-6 text-xs text-error"
             >
               {startError}
             </motion.p>

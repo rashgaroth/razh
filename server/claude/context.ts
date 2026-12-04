@@ -1,6 +1,6 @@
-import { open, readdir, stat } from 'node:fs/promises'
+import { lstat, open, readdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 
 /**
  * Context for the support panel that the SDK's message reader cannot give,
@@ -9,6 +9,9 @@ import { join } from 'node:path'
  * - Background shells (`Bash` with `run_in_background`). Their finish signal is
  *   a `<task-notification>` the CLI writes only as a raw `queue-operation`
  *   line, which the reader skips.
+ * - Foreground commands still running. The CLI streams each one to
+ *   `tasks/<id>.output` under its temp folder and deletes the file when the
+ *   command returns, so the file is the only live view of its output.
  * - Published artifacts. The reader starts at the last compaction, so earlier
  *   artifacts would be lost.
  *
@@ -27,6 +30,9 @@ export type Shell = {
   summary?: string
   outputTail?: string
 }
+
+/** A foreground command's output while it runs; the browser pairs it with the Bash call still waiting for a result. */
+export type Foreground = { taskId: string; startedAt: number; outputTail: string }
 
 type Tracked = Omit<Shell, 'outputTail' | 'taskId'> & { taskId?: string; outputPath?: string }
 
@@ -149,8 +155,8 @@ function apply(scan: Scan, entry: any) {
   }
 }
 
+/** The end of an output file; callers make sure the path is one the CLI wrote. */
 async function tail(path: string) {
-  if (!OUTPUT_PATH.test(path)) return undefined
   try {
     const fh = await open(path, 'r')
     try {
@@ -169,7 +175,12 @@ async function tail(path: string) {
   }
 }
 
-export function createContextScanner(projectsDir = join(homedir(), '.claude', 'projects')) {
+/**
+ * Reads session context from transcripts in `projectsDir`. `tasksRoot` is the
+ * CLI's temp folder, which mirrors the projects folder:
+ * `<tasksRoot>/<project>/<session>/tasks/<task>.output`.
+ */
+export function createContextScanner(projectsDir = join(homedir(), '.claude', 'projects'), tasksRoot = `/tmp/claude-${process.getuid?.() ?? 0}`) {
   const scans = new Map<string, Scan>()
 
   async function locate(sessionId: string) {
@@ -207,14 +218,36 @@ export function createContextScanner(projectsDir = join(homedir(), '.claude', 'p
   }
 
   /**
-   * The session's background shells and artifacts, newest first. `live` says whether the
+   * The session's background shells and artifacts, newest first, and its running foreground commands, oldest first. `live` says whether the
    * session's CLI is still running; when it is not, its shells are gone too.
    */
-  async function list(sessionId: string, live: boolean): Promise<{ shells: Shell[]; artifacts: Artifact[]; usage?: ContextUsage; read: number }> {
+  /** Output files in the session's task folder that no background shell owns: the commands running in the foreground. */
+  async function foreground(scan: Scan, sessionId: string): Promise<Foreground[]> {
+    const dir = join(tasksRoot, basename(dirname(scan.path)), sessionId, 'tasks')
+    const names = await readdir(dir).catch(() => [] as string[])
+    const found = await Promise.all(
+      names.map(async (name) => {
+        const taskId = name.match(/^([A-Za-z0-9]+)\.output$/)?.[1]
+        if (!taskId || scan.byTask.has(taskId)) return undefined
+        const path = join(dir, name)
+        // Subagent transcripts are linked in here too; only plain files are command output.
+        const info = await lstat(path).catch(() => undefined)
+        if (!info?.isFile()) return undefined
+        const outputTail = await tail(path)
+        return outputTail === undefined ? undefined : { taskId, startedAt: info.birthtimeMs, outputTail }
+      }),
+    )
+    return found.filter((f) => f !== undefined).sort((a, b) => a.startedAt - b.startedAt)
+  }
+
+  async function list(
+    sessionId: string,
+    live: boolean,
+  ): Promise<{ shells: Shell[]; foreground: Foreground[]; artifacts: Artifact[]; usage?: ContextUsage; read: number }> {
     let scan = scans.get(sessionId)
     if (!scan) {
       const path = await locate(sessionId)
-      if (!path) return { shells: [], artifacts: [], read: 0 }
+      if (!path) return { shells: [], foreground: [], artifacts: [], read: 0 }
       scan = { path, offset: 0, byTool: new Map(), byTask: new Map(), publishing: new Map(), artifacts: new Map() }
       scans.set(sessionId, scan)
     }
@@ -229,12 +262,19 @@ export function createContextScanner(projectsDir = join(homedir(), '.claude', 'p
             ...shell,
             status,
             summary: status === 'stopped' && s.status === 'running' ? 'Ended with its session' : s.summary,
-            outputTail: outputPath ? await tail(outputPath) : undefined,
+            // The path comes from transcript text, so only a CLI task file is ever opened.
+            outputTail: outputPath && OUTPUT_PATH.test(outputPath) ? await tail(outputPath) : undefined,
           }
         }),
     )
     shells.sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0))
-    return { shells, artifacts: [...scan.artifacts.values()].reverse(), usage: scan.usage, read }
+    return {
+      shells,
+      foreground: live ? await foreground(scan, sessionId) : [],
+      artifacts: [...scan.artifacts.values()].reverse(),
+      usage: scan.usage,
+      read,
+    }
   }
 
   return { list }

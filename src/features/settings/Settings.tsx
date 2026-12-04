@@ -67,6 +67,7 @@ export function Settings() {
           <Path path="~/.razh/usage.db" what="Usage index, rebuilt from transcripts at any time" />
           <Path path="~/.razh/pinned.json" what="Pinned folders" />
           <Path path="~/.razh/schedules.json" what="Schedules and their recent runs" />
+          <Path path="~/.razh/folder-tags.json" what="Color tags on project folders" />
           <Path path="~/.razh/driven.json" what="Sessions RAZH has run, for the RAZH filter" />
           <Path path="~/.razh/token" what="Local access token. Keep it private." />
         </Row>

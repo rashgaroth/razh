@@ -9,6 +9,8 @@ import IconRunning from '~icons/solar/refresh-circle-bold'
 import IconRerun from '~icons/solar/restart-bold-duotone'
 import IconCancel from '~icons/solar/stop-circle-bold-duotone'
 import IconOpen from '~icons/solar/square-top-down-bold-duotone'
+import IconRocket from '~icons/solar/rocket-2-bold-duotone'
+import { EmptyState } from '@/components/EmptyState'
 import { timeAgo } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { gitError, isActive, useRun, useRunAction, useRunLog, useRuns, type GitStatus, type Job, type Run, type RunActionName, type RunStatus } from './model'
@@ -63,7 +65,7 @@ export function ActionsTab({ repo, status, live }: { repo: string; status?: GitS
   const [openId, setOpenId] = useState<number>()
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto pt-2 pb-3">
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pt-2 pb-3">
       <div className="flex items-center gap-2 px-4 py-1.5 text-2xs text-ink-3">
         <span className="min-w-0 flex-1 truncate">
           {branch ? (
@@ -89,7 +91,15 @@ export function ActionsTab({ repo, status, live }: { repo: string; status?: GitS
       ) : runs.isError ? (
         <Problem message={gitError(runs.error) ?? ''} />
       ) : runs.data.length === 0 ? (
-        <p className="px-4 py-3 text-xs text-ink-3">{branch ? `No workflow runs on ${branch}.` : 'No workflow runs yet.'}</p>
+        <EmptyState icon={IconRocket} hue={280} title="No workflow runs">
+          {branch ? (
+            <>
+              Nothing has run on <span className="font-mono text-ink-2">{branch}</span>.
+            </>
+          ) : (
+            'GitHub Actions runs show here once a workflow fires.'
+          )}
+        </EmptyState>
       ) : (
         <ul className="space-y-1">
           {runs.data.map((r) => (

@@ -13,6 +13,7 @@ import IconPlus from '~icons/solar/git-branch-plus-bold-duotone'
 import IconMerged from '~icons/solar/git-merge-bold-duotone'
 import IconOpen from '~icons/solar/git-pull-request-bold-duotone'
 import IconVisit from '~icons/solar/square-top-down-bold-duotone'
+import { EmptyState } from '@/components/EmptyState'
 import { Segmented, type SegmentOption } from '@/components/Segmented'
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -41,10 +42,10 @@ const GLYPH: Record<PullState, { icon: Icon; className: string; label: string }>
   closed: { icon: IconClosed, className: 'text-error', label: 'Closed' },
 }
 
-const EMPTY: Record<PullState, string> = {
-  open: 'No open pull requests.',
-  merged: 'Nothing merged yet.',
-  closed: 'No pull requests closed without merging.',
+const EMPTY: Record<PullState, { icon: ComponentType<{ className?: string }>; hue: number; title: string }> = {
+  open: { icon: IconOpen, hue: 155, title: 'No open pull requests' },
+  merged: { icon: IconMerged, hue: 300, title: 'Nothing merged yet' },
+  closed: { icon: IconClosed, hue: 25, title: 'No pull requests closed without merging' },
 }
 
 const iconButton =
@@ -136,7 +137,7 @@ export function PullsTab({ repo, status, provider }: { repo: string; status?: Gi
         </div>
       )}
 
-      <div className={cn('min-h-0 flex-1 overflow-y-auto pt-1 pb-2 transition-opacity duration-150', pulls.isPlaceholderData && 'opacity-60')}>
+      <div className={cn('flex min-h-0 flex-1 flex-col overflow-y-auto pt-1 pb-2 transition-opacity duration-150', pulls.isPlaceholderData && 'opacity-60')}>
         {pulls.isPending ? (
           <div className="mx-3 space-y-1 pt-1">
             {[0, 1, 2].map((i) => (
@@ -146,7 +147,7 @@ export function PullsTab({ repo, status, provider }: { repo: string; status?: Gi
         ) : pulls.isError ? (
           <Problem message={gitError(pulls.error) ?? ''} />
         ) : pulls.data.items.length === 0 ? (
-          <p className="px-4 py-3 text-xs text-ink-3">{EMPTY[state]}</p>
+          <EmptyState {...EMPTY[state]} />
         ) : (
           <ul className="space-y-0.5">
             {pulls.data.items.map((p) => (

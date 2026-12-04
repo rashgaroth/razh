@@ -2,8 +2,7 @@ import IconArtifact from '~icons/solar/documents-bold-duotone'
 import IconOpen from '~icons/solar/square-top-down-bold-duotone'
 import { Box } from './Box'
 import { HUE } from './hue'
-
-export type Artifact = { url: string; title: string }
+import type { Artifact } from './useSessionContext'
 
 /** Artifacts the session published; each row opens the artifact in a new tab. */
 export function ArtifactsBox({ artifacts }: { artifacts: Artifact[] }) {

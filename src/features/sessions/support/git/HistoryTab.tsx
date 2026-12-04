@@ -2,6 +2,8 @@ import { useVirtualizer } from '@tanstack/react-virtual'
 import { useMemo, useRef, useState } from 'react'
 import IconUp from '~icons/solar/arrow-up-linear'
 import IconTag from '~icons/solar/tag-bold-duotone'
+import IconHistory from '~icons/solar/history-bold-duotone'
+import { EmptyState } from '@/components/EmptyState'
 import { patchChanges } from '../../blocks/changes'
 import { timeAgo } from '@/lib/format'
 import { layoutGraph, type GraphLine, type GraphRow } from './graph'
@@ -40,7 +42,12 @@ export function HistoryTab({ repo, status }: { repo: string; status?: GitStatus 
 
   if (log.isError) return <p className="px-4 py-5 text-2xs whitespace-pre-line text-error">{gitError(log.error)}</p>
   if (log.isPending) return <div className="flex-1" />
-  if (commits.length === 0) return <p className="px-4 py-5 text-xs text-ink-3">No commits yet.</p>
+  if (commits.length === 0)
+    return (
+      <EmptyState icon={IconHistory} hue={225} title="No commits yet">
+        The first commit on this branch shows here.
+      </EmptyState>
+    )
 
   return (
     <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto pt-2">

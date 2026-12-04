@@ -1,4 +1,6 @@
 import { motion } from 'motion/react'
+import IconHistory from '~icons/solar/history-bold-duotone'
+import { EmptyState } from '@/components/EmptyState'
 import { timeAgo, usd } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import type { Run } from '../model'
@@ -14,7 +16,12 @@ function duration(run: Run) {
 
 /** A schedule's runs, newest first. A run with a session opens its chat on the right. */
 export function RunList({ runs, open, onOpen }: { runs: Run[]; open?: string; onOpen: (sessionId: string) => void }) {
-  if (!runs.length) return <p className="px-2 py-3 text-xs text-ink-3">No runs yet. Run now to try it, or wait for its next time.</p>
+  if (!runs.length)
+    return (
+      <EmptyState icon={IconHistory} hue={140} title="No runs yet" className="py-6">
+        Run now to try it, or wait for its next time.
+      </EmptyState>
+    )
   return (
     <ul className="space-y-0.5">
       {runs.map((run, i) => {

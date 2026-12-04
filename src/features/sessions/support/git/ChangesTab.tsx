@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react'
 import IconCheck from '~icons/solar/check-linear'
 import IconMinus from '~icons/solar/minus-linear'
 import IconDown from '~icons/solar/alt-arrow-down-bold-duotone'
+import IconClean from '~icons/solar/checklist-minimalistic-bold-duotone'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -15,6 +16,7 @@ import { patchChanges } from '../../blocks/changes'
 import { PROVIDER_LABEL, type Provider } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { CodeChangesView } from '../../blocks/CodeChange'
+import { EmptyState } from '@/components/EmptyState'
 import { ProviderIcon } from '@/components/ProviderIcon'
 import { gitError, useCommitMessage, useFileDiff, useGitAction, type FileCode, type GitFile, type GitStatus } from './model'
 
@@ -61,10 +63,9 @@ export function ChangesTab({ repo, status, provider }: { repo: string; status?: 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {files.length === 0 ? (
-        <div className="flex-1 px-4 py-5">
-          <p className="text-xs text-ink-2">No local changes.</p>
-          <p className="mt-1 text-2xs text-ink-3">Files the session edits show up here to review and commit.</p>
-        </div>
+        <EmptyState icon={IconClean} hue={145} title="No local changes">
+          Files the session edits show up here to review and commit.
+        </EmptyState>
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto pt-2 pb-2">
           <div className="flex items-center gap-2.5 px-4 py-1.5">

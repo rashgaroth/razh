@@ -4,9 +4,12 @@ import { useEffect, useState } from 'react'
 import { useDefaultLayout } from 'react-resizable-panels'
 import IconAlarm from '~icons/solar/alarm-bold-duotone'
 import IconChat from '~icons/solar/chat-round-dots-bold-duotone'
+import { EmptyState } from '@/components/EmptyState'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
 import { SessionView } from '@/features/sessions/chat/SessionView'
 import { getPending, pendingRow } from '@/features/sessions/new/pending'
+import { ContextRing } from '@/features/sessions/support/ContextRing'
+import { useSessionContext } from '@/features/sessions/support/useSessionContext'
 import { useSessionTimeline } from '@/features/sessions/useSessionTimeline'
 import { api } from '@/lib/api'
 import type { SessionRow } from '@/lib/types'
@@ -18,21 +21,20 @@ import { ScheduleList } from './list/ScheduleList'
 
 const ease = [0.23, 1, 0.32, 1] as const
 
-function Empty({ icon: Icon, text }: { icon: typeof IconAlarm; text: string }) {
-  return (
-    <div className="grid h-full place-items-center px-6 text-center text-ink-3">
-      <div className="space-y-2">
-        <Icon className="mx-auto size-8" />
-        <p className="max-w-[36ch] text-xs">{text}</p>
-      </div>
-    </div>
-  )
-}
-
 /** A run's chat. The hook lives here so it only runs for a session that is open. */
 function RunChat({ row, onOpenSession }: { row: SessionRow; onOpenSession: (id: string) => void }) {
   const timeline = useSessionTimeline(row)
-  return <SessionView session={row} timeline={timeline} onOpenSession={onOpenSession} />
+  const busy = timeline.live.status === 'running' || timeline.live.status === 'waiting'
+  const window = useSessionContext(row, busy).data?.window
+  return (
+    <SessionView
+      session={row}
+      timeline={timeline}
+      onOpenSession={onOpenSession}
+      meter={window && <ContextRing window={window} provider={row.provider} />}
+      contextWindow={window}
+    />
+  )
 }
 
 /** The row for a run's session: the listed one, the pending one, or one made from the schedule until the list has it. */
@@ -61,13 +63,22 @@ export function Schedules({ selected, onSelect }: { selected?: string; onSelect:
   const list = schedules.data ?? []
   const current = list.find((s) => s.id === selected)
   const [openRun, setOpenRun] = useState<string>()
+  // New schedule opens the Ask field in the chat pane; opening any run or talk closes it.
+  const [asking, setAsking] = useState(false)
+  const openChat = (sessionId: string) => {
+    setAsking(false)
+    setOpenRun(sessionId)
+  }
 
   // Picking a schedule opens its latest run; one with no runs yet leaves the open chat (often the Ask that made it).
   const [openedFor, setOpenedFor] = useState(selected)
   if (openedFor !== selected) {
     setOpenedFor(selected)
     const latest = current?.runs.find((r) => r.sessionId)?.sessionId
-    if (latest) setOpenRun(latest)
+    if (latest) {
+      setAsking(false)
+      setOpenRun(latest)
+    }
   }
 
   // `/clear` inside the open run continues in a new session; the pane follows it.
@@ -99,7 +110,8 @@ export function Schedules({ selected, onSelect }: { selected?: string; onSelect:
           error={schedules.error?.message}
           selected={selected}
           onSelect={onSelect}
-          onAsk={setOpenRun}
+          asking={asking}
+          onNew={() => setAsking(!asking)}
         />
       </ResizablePanel>
       <ResizableHandle />
@@ -115,9 +127,13 @@ export function Schedules({ selected, onSelect }: { selected?: string; onSelect:
               className="h-full"
             >
               {current ? (
-                <ScheduleDetail schedule={current} openRun={openRun} onOpenRun={setOpenRun} onRemoved={() => onSelect(undefined)} />
+                <ScheduleDetail schedule={current} openRun={openRun} onOpenRun={openChat} onRemoved={() => onSelect(undefined)} />
               ) : (
-                <Empty icon={IconAlarm} text={list.length ? 'Pick a schedule to see when it runs and what it did.' : 'Schedules you make show here.'} />
+                <div className="flex h-full">
+                  <EmptyState icon={IconAlarm} hue={140} title={list.length ? 'No schedule picked' : 'No schedules yet'}>
+                    {list.length ? 'Pick one to see when it runs and what it did.' : 'Schedules you make show here.'}
+                  </EmptyState>
+                </div>
               )}
             </motion.div>
           </AnimatePresence>
@@ -125,10 +141,16 @@ export function Schedules({ selected, onSelect }: { selected?: string; onSelect:
       </ResizablePanel>
       <ResizableHandle />
       <ResizablePanel id="schedules-chat" minSize={380}>
-        {row ? (
-          <RunChat key={row.sessionId} row={row} onOpenSession={setOpenRun} />
+        {asking ? (
+          <AskHero onStart={openChat} onCancel={() => setAsking(false)} />
+        ) : row ? (
+          <RunChat key={row.sessionId} row={row} onOpenSession={openChat} />
         ) : (
-          <Empty icon={IconChat} text="Pick a run to read its result and keep talking to Claude about it." />
+          <div className="flex h-full">
+            <EmptyState icon={IconChat} hue={250} title="No run open">
+              Pick a run to read its result and keep talking to Claude about it.
+            </EmptyState>
+          </div>
         )}
       </ResizablePanel>
     </ResizablePanelGroup>

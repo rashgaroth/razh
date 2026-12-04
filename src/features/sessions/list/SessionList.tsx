@@ -1,7 +1,9 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { AnimatePresence, motion } from 'motion/react'
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
 import IconDown from '~icons/solar/alt-arrow-down-bold-duotone'
+import IconArchive from '~icons/solar/archive-bold-duotone'
+import IconInbox from '~icons/solar/inbox-bold-duotone'
 import IconSearch from '~icons/solar/magnifer-bold-duotone'
 import IconPin from '~icons/solar/pin-bold-duotone'
 import IconAsk from '~icons/solar/question-circle-bold'
@@ -10,10 +12,12 @@ import IconActive from '~icons/solar/play-circle-bold-duotone'
 import IconAll from '~icons/solar/widget-bold-duotone'
 import IconClaude from '~icons/simple-icons/claude'
 import IconCodex from '~icons/simple-icons/openai'
+import { EmptyState } from '@/components/EmptyState'
 import { RazhMark } from '@/components/RazhMark'
 import { Segmented, type SegmentOption } from '@/components/Segmented'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { api } from '@/lib/api'
+import { useCommand } from '@/lib/commands'
 import { projectName, timeAgo } from '@/lib/format'
 import { getPending, pendingRow, usePendingSessions } from '../new/pending'
 import { PROVIDER_LABEL, type Provider, type SessionRow } from '@/lib/types'
@@ -22,6 +26,7 @@ import { cn } from '@/lib/utils'
 import { listen, type RunStatus } from '@/lib/ws'
 import { NewSessionMenu } from './NewSessionMenu'
 import { ProviderIcon } from '@/components/ProviderIcon'
+import { tagOf, useFolderTags } from './folderTags'
 import { GroupMenu, SessionMenu, type ManageAction } from './SessionMenu'
 
 type Filter = 'all' | 'razh' | Provider | 'active' | 'pinned'
@@ -33,6 +38,24 @@ const FILTERS: SegmentOption<Filter>[] = [
   { value: 'active', label: 'Active', icon: IconActive, iconClass: 'text-running' },
   { value: 'pinned', label: 'Pinned', icon: IconPin, iconClass: 'text-pin' },
 ]
+/** What the list says when nothing is left to show: a search miss, the archive, or the picked filter. */
+function emptyList(q: string, archived: boolean, filter: Filter): ComponentProps<typeof EmptyState> {
+  if (q) return { icon: IconSearch, hue: 250, title: 'No match', children: `No session matches “${q}”.` }
+  if (archived) return { icon: IconArchive, hue: 70, title: 'Nothing archived', children: 'Right-click a session or a project to archive it.' }
+  switch (filter) {
+    case 'all':
+      return { icon: IconInbox, hue: 250, title: 'No sessions yet', children: 'Start one with the pen button above.' }
+    case 'active':
+      return { icon: IconActive, hue: 155, title: 'Nothing running', children: 'Sessions open here or in a terminal show up here.' }
+    case 'pinned':
+      return { icon: IconPin, hue: 25, title: 'No pinned sessions', children: 'Right-click a session to pin it.' }
+    case 'razh':
+      return { icon: RazhMark, hue: 300, title: 'Nothing run here yet', children: 'Sessions you start or resume in RAZH show up here.' }
+    default:
+      return { icon: filter === 'claude' ? IconClaude : IconCodex, hue: filter === 'claude' ? 40 : 180, title: `No ${PROVIDER_LABEL[filter]} sessions yet` }
+  }
+}
+
 const FILTER_KEY = 'razh:session-filter'
 const COLLAPSED_KEY = 'razh:collapsed-projects'
 const PINNED_KEY = 'razh:pinned-sessions'
@@ -123,10 +146,17 @@ export function SessionList({ selected, onSelect }: { selected?: string; onSelec
   const [pinned, setPinnedState] = useState(() => loadSet(PINNED_KEY))
   const q = useDeferredValue(query.trim())
   const [collapsed, setCollapsedState] = useState(() => loadSet(COLLAPSED_KEY))
+  const { colorOf, setColor } = useFolderTags()
   const [shown, setShown] = useState<Record<string, number>>({})
   const [archivedView, setArchivedView] = useState(false)
   const [notice, setNotice] = useState<{ id: number; text: string; undo?: SessionRow[] }>()
   const noticeTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const searchRef = useRef<HTMLInputElement>(null)
+  // ⌘⇧F: into the search, with what was typed before selected so typing replaces it.
+  useCommand('search-sessions', () => {
+    searchRef.current?.focus()
+    searchRef.current?.select()
+  })
 
   function announce(text: string, undo?: SessionRow[]) {
     clearTimeout(noticeTimer.current)
@@ -235,16 +265,18 @@ export function SessionList({ selected, onSelect }: { selected?: string; onSelec
         <label className="group flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md bg-paper-2 px-2.5 text-ink-3 ring-ink-3/0 transition-[box-shadow] duration-150 focus-within:ring-1 focus-within:ring-ink-3/40">
           <IconSearch className="size-3.5 shrink-0 transition-colors duration-150 group-focus-within:text-ink" />
           <input
+            ref={searchRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => e.key === 'Escape' && (query ? setQuery('') : e.currentTarget.blur())}
             placeholder="Search sessions"
             aria-label="Search sessions"
             className="w-full bg-transparent text-xs text-ink outline-none placeholder:text-ink-3"
           />
         </label>
         <NewSessionMenu
-          sessions={sessions.data ?? []}
           currentCwd={openRow?.cwd ?? getPending(selected)?.cwd}
+          currentSessionId={selected}
           onOpen={onSelect}
           onNotice={announce}
         />
@@ -323,21 +355,9 @@ export function SessionList({ selected, onSelect }: { selected?: string; onSelec
         {sessions.isPending && <ListSkeleton />}
         {sessions.isError && <p className="px-2 py-6 text-xs text-error">Could not load sessions. {sessions.error.message}</p>}
         {sessions.isSuccess && groups.length === 0 && (
-          <p className="px-2 py-6 text-xs text-ink-3">
-            {q
-              ? `No session matches “${q}”.`
-              : archivedView
-                ? 'Nothing archived. Right-click a session or a project to archive it.'
-                : filter === 'all'
-                  ? 'No sessions yet.'
-                  : filter === 'active'
-                    ? 'Nothing running. Sessions open here or in a terminal show up here.'
-                    : filter === 'pinned'
-                      ? 'No pinned sessions. Right-click a session to pin it.'
-                      : filter === 'razh'
-                        ? 'Nothing run here yet. Sessions you start or resume in RAZH show up here.'
-                        : `No ${PROVIDER_LABEL[filter]} sessions yet.`}
-          </p>
+          <div className="flex h-full">
+            <EmptyState {...emptyList(q, archivedView, filter)} />
+          </div>
         )}
 
         {groups.map(([cwd, rows], gi) => {
@@ -347,16 +367,18 @@ export function SessionList({ selected, onSelect }: { selected?: string; onSelec
           const limit = searching ? rows.length : Math.max(shown[cwd] ?? PAGE, selectedAt + 1)
           const visible = rows.slice(0, limit)
           const left = rows.length - visible.length
+          const tag = tagOf(colorOf(cwd))
           return (
             <motion.section
               key={cwd}
               initial={{ opacity: 0, transform: 'translateY(6px)' }}
               animate={{ opacity: 1, transform: 'translateY(0px)' }}
               transition={{ duration: 0.25, ease, delay: Math.min(gi, 8) * 0.035 }}
-              className="mt-2"
+              // A tagged project sits on a faint wash of its color, so its rows read as one place; untagged ones stay bare.
+              className={cn('mt-2 transition-colors duration-200', tag && `squircle -mx-1 rounded-lg px-1 pt-1.5 pb-1 ${tag.group}`)}
             >
               <h3>
-                <GroupMenu name={projectName(cwd)} rows={rows} onManage={manage}>
+                <GroupMenu name={projectName(cwd)} rows={rows} onManage={manage} tag={{ color: tag?.color, pick: (c) => setColor(cwd, c) }}>
                   <button
                     type="button"
                     onClick={() => toggle(cwd)}
@@ -368,7 +390,8 @@ export function SessionList({ selected, onSelect }: { selected?: string; onSelec
                       className={cn('-ml-1 size-3 shrink-0 transition-transform duration-200 ease-out', !open && '-rotate-90')}
                       aria-hidden
                     />
-                    <span className="truncate">{projectName(cwd)}</span>
+                    {tag && <span role="img" aria-label={`${tag.label} tag`} className={cn('ml-0.5 size-2 shrink-0 rounded-full transition-colors duration-200', tag.dot)} />}
+                    <span className={cn('truncate', tag && 'text-ink-2')}>{projectName(cwd)}</span>
                     {!open && rows.some(calls) && <span className="size-1.5 shrink-0 rounded-full bg-unread" aria-label="Has unread or waiting sessions" role="img" />}
                     <span className="ml-auto tabular">{rows.length}</span>
                   </button>

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createContextScanner, OUTPUT_PATH } from '../../claude/context'
@@ -76,6 +76,25 @@ test('a session that is no longer live has no running shells', async () => {
   writeFileSync(join(root, '-proj', `${SESSION}.jsonl`), `${bash('t1', 'bun dev', '2026-12-01T01:00:00Z')}\n${launched('t1', 'ccc333')}\n`)
   const { shells } = await createContextScanner(root).list(SESSION, false)
   expect(shells[0]).toMatchObject({ status: 'stopped', summary: 'Ended with its session' })
+})
+
+test('lists running foreground commands from the task folder, skipping background shells and links', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'shells-'))
+  const tasksRoot = mkdtempSync(join(tmpdir(), 'tasks-'))
+  mkdirSync(join(root, '-proj'))
+  writeFileSync(join(root, '-proj', `${SESSION}.jsonl`), `${bash('t1', 'bun dev', '2026-12-01T01:00:00Z')}\n${launched('t1', 'bg1')}\n`)
+  const tasks = join(tasksRoot, '-proj', SESSION, 'tasks')
+  mkdirSync(tasks, { recursive: true })
+  writeFileSync(join(tasks, 'bg1.output'), 'server up\n')
+  writeFileSync(join(tasks, 'fg1.output'), 'compiling\n')
+  writeFileSync(join(tasks, 'notes.txt'), 'x')
+  symlinkSync(join(root, '-proj', `${SESSION}.jsonl`), join(tasks, 'agent1.output'))
+
+  const scanner = createContextScanner(root, tasksRoot)
+  const live = await scanner.list(SESSION, true)
+  expect(live.foreground.map((f) => [f.taskId, f.outputTail])).toEqual([['fg1', 'compiling\n']])
+  // A session that is not running has nothing in the foreground.
+  expect((await scanner.list(SESSION, false)).foreground).toEqual([])
 })
 
 test('unknown sessions list nothing; only CLI task files are readable', async () => {

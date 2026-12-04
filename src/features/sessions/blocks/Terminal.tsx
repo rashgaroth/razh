@@ -2,6 +2,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import IconCheck from '~icons/solar/check-circle-bold'
 import IconCopy from '~icons/solar/copy-bold-duotone'
+import IconLatest from '~icons/solar/alt-arrow-down-linear'
 import { tokenizeShell, type ShellKind } from './shell'
 import { parseTerminal, type Style } from './ansi'
 import { cn } from '@/lib/utils'
@@ -85,13 +86,19 @@ export function Terminal({
   command,
   result,
   running: stillRunning,
+  fill = false,
 }: {
   command: string
   result?: { content: string; is_error: boolean }
   /** A background shell has output before it has finished. */
   running?: boolean
+  /** Takes the parent's full height, as a log viewer, instead of capping the output. */
+  fill?: boolean
 }) {
   const scrollRef = useRef<HTMLDivElement>(null)
+  // Follows new output only while the end is in view, so reading back up a log is not yanked down.
+  const stick = useRef(true)
+  const [away, setAway] = useState(false)
   const { text, exit, note } = splitResult(result?.content ?? '')
   // React Compiler memoizes these; parsing reruns only when the result changes.
   const lines = text ? parseTerminal(text) : []
@@ -102,15 +109,23 @@ export function Terminal({
   // Terminals show the tail; long output opens scrolled to its end.
   useLayoutEffect(() => {
     const el = scrollRef.current
-    if (el) el.scrollTop = el.scrollHeight
+    if (el && stick.current) el.scrollTop = el.scrollHeight
   }, [text])
 
+  const toLatest = () => {
+    const el = scrollRef.current
+    if (!el) return
+    stick.current = true
+    setAway(false)
+    el.scrollTop = el.scrollHeight
+  }
+
   return (
-    <div className="squircle overflow-hidden rounded-lg bg-term font-mono text-2xs leading-[1.6] text-term-fg">
+    <div className={cn('squircle overflow-hidden rounded-lg bg-term font-mono text-2xs leading-[1.6] text-term-fg', fill && 'flex h-full flex-col')}>
       {/* The command stays in view while long output scrolls beneath it. */}
       <div
         className={cn(
-          'flex max-h-40 gap-2 overflow-auto px-3.5 pt-3 pb-2 break-all whitespace-pre-wrap',
+          'flex max-h-40 shrink-0 gap-2 overflow-auto px-3.5 pt-3 pb-2 break-all whitespace-pre-wrap',
           lines.length > 0 && 'mb-2 border-b border-white/6',
         )}
       >
@@ -125,7 +140,16 @@ export function Terminal({
           ))}
         </span>
       </div>
-      <div ref={scrollRef} className="max-h-80 overflow-auto px-3.5 pb-3">
+      <div className={cn('relative', fill && 'min-h-0 flex-1')}>
+      <div
+        ref={scrollRef}
+        onScroll={(e) => {
+          const el = e.currentTarget
+          stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24
+          setAway(!stick.current)
+        }}
+        className={cn('overflow-auto px-3.5 pb-3', fill ? 'h-full' : 'max-h-80')}
+      >
         {lines.map((line, i) => (
           <div key={i} className="min-h-[1.6em] whitespace-pre-wrap break-all text-term-fg/90">
             {line.map((s, j) => (
@@ -137,9 +161,19 @@ export function Terminal({
         ))}
         {running && <span className="term-cursor mt-0.5 inline-block h-[1.2em] w-[0.6em] translate-y-[0.2em] bg-term-fg/80" aria-label="Running" />}
       </div>
+      {away && (
+        <button
+          type="button"
+          onClick={toLatest}
+          className="pressable absolute right-2 bottom-2 flex items-center gap-1 rounded-full bg-term-fg/90 px-2 py-0.5 text-2xs font-medium text-term transition-opacity duration-150 hover:bg-term-fg"
+        >
+          <IconLatest className="size-3" /> Latest
+        </button>
+      )}
+      </div>
 
       {!running && (
-        <div className="flex items-center gap-2 border-t border-white/8 py-1 pr-1.5 pl-3.5 text-term-muted">
+        <div className="flex shrink-0 items-center gap-2 border-t border-white/8 py-1 pr-1.5 pl-3.5 text-term-muted">
           <span className={cn('size-1.5 rounded-full', failed ? 'bg-[var(--term-1)]' : 'bg-[var(--term-2)]')} />
           <span className={cn(failed && 'text-[var(--term-9)]')}>{exit !== undefined ? `exit ${exit}` : failed ? 'failed' : 'exit 0'}</span>
           <span aria-hidden>·</span>

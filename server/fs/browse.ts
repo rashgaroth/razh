@@ -185,18 +185,40 @@ function projectFiles(cwd: string) {
   return list
 }
 
-/** Files in `cwd` matching `q`, for `@path` mentions: name prefix first, then path substring. */
+/** How deep a mention path sits: `src/` is 1, `src/app/Shell.tsx` 3. */
+const depth = (p: string) => p.replace(/\/$/, '').split('/').length
+
+/** Every folder that holds a listed file, as `dir/` and `dir/sub/`, shallowest first. */
+export function foldersOf(files: string[]) {
+  const dirs = new Set<string>()
+  for (const f of files) {
+    for (let i = f.indexOf('/'); i !== -1; i = f.indexOf('/', i + 1)) dirs.add(f.slice(0, i + 1))
+  }
+  return [...dirs].sort((a, b) => depth(a) - depth(b) || a.localeCompare(b))
+}
+
+/**
+ * Files and folders in `cwd` matching `q`, for `@path` mentions. Folders end
+ * in `/`. Name prefix matches come first, then path substring matches,
+ * shallow paths first within each; folders lead each tier.
+ */
 export async function findFiles(cwd: string, q: string) {
   const files = await projectFiles(cwd)
+  const folders = foldersOf(files)
   const needle = q.trim().toLowerCase()
-  if (!needle) return files.slice(0, FILE_LIMIT)
-  const starts: string[] = []
-  const contains: string[] = []
-  for (const f of files) {
-    const lower = f.toLowerCase()
-    if (basename(lower).startsWith(needle)) starts.push(f)
-    else if (lower.includes(needle)) contains.push(f)
-    if (starts.length >= FILE_LIMIT) break
+  // Before typing: the top-level folders, then the first files.
+  if (!needle) return [...folders.filter((d) => depth(d) === 1), ...files].slice(0, FILE_LIMIT)
+  const rank = (list: string[]) => {
+    const starts: string[] = []
+    const contains: string[] = []
+    for (const p of list) {
+      const lower = p.toLowerCase()
+      if (basename(lower).startsWith(needle)) starts.push(p)
+      else if (lower.includes(needle)) contains.push(p)
+    }
+    return { starts, contains: contains.sort((a, b) => depth(a) - depth(b)) }
   }
-  return [...starts, ...contains].slice(0, FILE_LIMIT)
+  const d = rank(folders)
+  const f = rank(files)
+  return [...d.starts, ...f.starts, ...d.contains, ...f.contains].slice(0, FILE_LIMIT)
 }

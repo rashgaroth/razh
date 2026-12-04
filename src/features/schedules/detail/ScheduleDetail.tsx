@@ -8,7 +8,8 @@ import { MODES, modeHint, parseModel, type Mode } from '@/features/sessions/new/
 import { cn } from '@/lib/utils'
 import { BypassMark } from '../BypassMark'
 import { useRemoveSchedule, useRunSchedule, useUpdateSchedule, type Schedule, type SchedulePatch } from '../model'
-import { FolderPicker } from './FolderPicker'
+import { FolderField } from './FolderField'
+import { PromptField } from './PromptField'
 import { RecurrenceEditor } from './RecurrenceEditor'
 import { RunList } from './RunList'
 
@@ -55,7 +56,6 @@ export function ScheduleDetail({ schedule: s, openRun, onOpenRun, onRemoved }: {
   const remove = useRemoveSchedule()
   const run = useRunSchedule()
   const [name, setName] = useDraft(s.name)
-  const [prompt, setPrompt] = useDraft(s.prompt)
   const [failedField, setFailedField] = useState<keyof SchedulePatch>()
 
   const save = (patch: SchedulePatch) => {
@@ -108,24 +108,13 @@ export function ScheduleDetail({ schedule: s, openRun, onOpenRun, onRemoved }: {
       </Field>
 
       <Field label="Prompt">
-        <textarea
-          value={prompt}
-          onChange={(e) => setPrompt(e.target.value)}
-          onBlur={() => prompt.trim() && prompt.trim() !== s.prompt && save({ prompt: prompt.trim() })}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) e.currentTarget.blur()
-            if (e.key === 'Escape') setPrompt(s.prompt)
-          }}
-          aria-label="Prompt"
-          rows={3}
-          className="squircle field-sizing-content min-h-20 w-full resize-none rounded-md bg-paper-2 px-3 py-2 text-xs leading-relaxed outline-none focus:ring-1 focus:ring-ink-3/40"
-        />
+        <PromptField value={s.prompt} error={errorOn('prompt')} onSave={(next) => save({ prompt: next })} />
         <p className="text-2xs text-ink-3">Each run starts a new session with this prompt. It cannot see earlier runs.</p>
         {errorOn('prompt') && <p className="text-2xs text-error">{errorOn('prompt')}</p>}
       </Field>
 
       <Field label="Runs in">
-        <FolderPicker value={s.cwd} onChange={(cwd) => save({ cwd })} />
+        <FolderField value={s.cwd} onChange={(cwd) => save({ cwd })} />
         {errorOn('cwd') && <p className="text-2xs text-error">{errorOn('cwd')}</p>}
         <div className="flex flex-wrap items-center gap-2">
           <ModelPicker only="claude" value={modelValue} onChange={(v) => save({ model: parseModel(v).model ?? null })} />

@@ -16,7 +16,20 @@ export type ServerEvent = { sessionId: string } & (
   | { type: 'remote'; url?: string }
   /** `/clear` moved the conversation to a new session id. */
   | { type: 'moved'; to: string }
+  /** Claude Code compacting the conversation: from its start until done (with sizes) or failed. */
+  | ({ type: 'compact' } & Compaction)
 )
+
+/** A compaction as the chat shows it; the CLI reports no progress between start and end. */
+export type Compaction = {
+  state: 'running' | 'done' | 'failed'
+  since?: number
+  trigger?: 'manual' | 'auto'
+  preTokens?: number
+  postTokens?: number
+  durationMs?: number
+  error?: string
+}
 
 /** An app-wide event that belongs to no session: the schedule list changed. */
 export type AppEvent = { type: 'schedules' }

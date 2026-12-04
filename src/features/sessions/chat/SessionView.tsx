@@ -6,6 +6,7 @@ import { use, useEffect, useMemo, useRef, useState, type ReactNode } from 'react
 import IconDown from '~icons/solar/alt-arrow-down-bold-duotone'
 import IconUp from '~icons/solar/alt-arrow-up-bold-duotone'
 import IconChat from '~icons/solar/chat-round-dots-bold-duotone'
+import IconPen from '~icons/solar/pen-new-round-bold-duotone'
 import { shortPath, timeAgo } from '@/lib/format'
 import type { Block, HistoryMessage, SessionRow } from '@/lib/types'
 import { cliText } from './cliText'
@@ -20,6 +21,11 @@ import { agentError, retryPrompt, syntheticError } from './agentError'
 import { PlanCard } from '../prompts/PlanCard'
 import { QuestionCard } from '../prompts/QuestionCard'
 import { CompactSummary } from './CompactSummary'
+import { useContextFill } from './contextFill'
+import { Compacting } from './Compacting'
+import { ContextWarning } from './ContextWarning'
+import { FindBar } from './FindBar'
+import type { ContextWindow } from '../support/useSessionContext'
 import { QuestionRecord } from '../prompts/QuestionRecord'
 import { ToolGroup } from '../blocks/ToolGroup'
 import { Working } from './Working'
@@ -27,10 +33,13 @@ import { SkillGroup } from '../blocks/SkillGroup'
 import { Composer } from '../composer/Composer'
 import { Markdown } from '../blocks/Markdown'
 import { DocumentChip, ImageChip, ImageChips, type ChatImage } from './ImageChips'
+import { EmptyState } from '@/components/EmptyState'
 import { ProviderIcon } from '@/components/ProviderIcon'
 import { RemoteControl } from './RemoteControl'
 import { SessionTitle } from './SessionTitle'
 import { StatusDot } from '../list/SessionList'
+import { FolderTagPicker } from '../list/FolderTag'
+import { tagOf, useFolderTags } from '../list/folderTags'
 import { SessionCost } from '@/features/analytics/SessionCost'
 import { addPending, getPending, takeNewSession, takePrompt } from '../new/pending'
 import type { Timeline } from '../useSessionTimeline'
@@ -260,6 +269,7 @@ export function SessionView({
   session,
   timeline,
   meter,
+  contextWindow,
   headerEnd,
   onOpenSession,
 }: {
@@ -267,6 +277,8 @@ export function SessionView({
   timeline: Timeline
   /** The context ring, read next to the cost in the header's readout capsule. */
   meter?: ReactNode
+  /** How full the context window is; past 60% a warning floats above the composer. */
+  contextWindow?: ContextWindow
   headerEnd?: ReactNode
   onOpenSession?: (sessionId: string) => void
 }) {
@@ -279,6 +291,9 @@ export function SessionView({
   const { provider, live, history, all, results } = timeline
   const rows = useMemo(() => visibleMessages(all), [all])
   const busy = live.status === 'running' || live.status === 'waiting'
+  const fill = useContextFill(session?.sessionId, contextWindow)
+  // The folder's color tag tints the header, so a chat says which project it belongs to at a glance.
+  const tag = tagOf(useFolderTags().colorOf(session?.cwd))
   // The turn's failure, when nothing has happened since: Claude's API error reply ends the list,
   // or the run itself stopped (a crashed Claude run, a failed Codex turn).
   const lastError = !busy && rows.length > 0 ? syntheticError(rows[rows.length - 1]) : undefined
@@ -325,6 +340,7 @@ export function SessionView({
     // Codex threads already exist (created with their options); Claude sessions are created by this first send.
     if (first)
       send(first.prompt, {
+        attachments: first.attachments,
         newSession:
           first.provider === 'claude'
             ? { cwd: first.cwd, model: first.model, effort: first.effort, permissionMode: first.permissionMode }
@@ -353,20 +369,26 @@ export function SessionView({
 
   if (!session) {
     return (
-      <div className="grid h-full place-items-center text-center">
-        <div className="space-y-2 text-ink-3">
-          <IconChat className="mx-auto size-8" />
-          <p className="text-xs">Pick a session on the left, or press ⌘K.</p>
-        </div>
+      <div className="flex h-full">
+        <EmptyState icon={IconChat} hue={250} title="No session open">
+          Pick one on the left, or press ⌘K.
+        </EmptyState>
       </div>
     )
   }
 
   const liveElsewhere = session.livePid !== undefined && !busy
+  // A loaded session with nothing in it yet: a fresh one, or one just reset.
+  const blank = history.isSuccess && listed.length === 0 && !live.draft && !busy && !failure
 
   return (
     <div className="relative flex h-full flex-col">
-      <header className="flex h-16 shrink-0 items-center gap-3 border-b border-hairline px-6">
+      <header
+        className={cn(
+          'group/header flex h-16 shrink-0 items-center gap-3 border-b px-6 transition-[background-color,border-color] duration-200',
+          tag ? `${tag.wash} ${tag.edge}` : 'border-hairline',
+        )}
+      >
         {/* Without a run here, live.status only defaults to idle; the listed status says whether a run exists. */}
         <StatusDot
           live={liveElsewhere}
@@ -379,9 +401,12 @@ export function SessionView({
             <ProviderIcon provider={provider} className="size-4 shrink-0" />
             <SessionTitle key={session.sessionId} session={session} />
           </h2>
-          <p className="truncate font-mono text-2xs text-ink-3">
-            {shortPath(session.cwd)}
-            {session.gitBranch && session.gitBranch !== 'HEAD' ? ` · ${session.gitBranch}` : ''} · {timeAgo(session.lastModified)}
+          <p className="flex min-w-0 items-center gap-1.5 font-mono text-2xs text-ink-3">
+            {session.cwd && <FolderTagPicker path={session.cwd} />}
+            <span className="truncate">
+              {shortPath(session.cwd)}
+              {session.gitBranch && session.gitBranch !== 'HEAD' ? ` · ${session.gitBranch}` : ''} · {timeAgo(session.lastModified)}
+            </span>
           </p>
         </div>
         <AnimatePresence mode="popLayout" initial={false}>
@@ -432,6 +457,23 @@ export function SessionView({
 
       {/* The jump button anchors to this wrapper, so it always sits just above the composer, however tall that gets. */}
       <div className="relative min-h-0 flex-1">
+        {blank && (
+          <div className="pointer-events-none absolute inset-0 flex">
+            <EmptyState icon={IconPen} hue={45} title="Nothing said yet">
+              Your first message starts {provider === 'codex' ? 'Codex' : 'Claude'} in{' '}
+              <span className="font-mono text-ink-2">{session.cwd?.split('/').pop() || '~'}</span>.
+            </EmptyState>
+          </div>
+        )}
+        <FindBar
+          rows={listed}
+          scrollRef={scrollRef}
+          firstRow={() => virtualizer.getVirtualItems()[0]?.index ?? 0}
+          onReveal={(row) => {
+            stick.current = false
+            virtualizer.scrollToIndex(row, { align: 'center' })
+          }}
+        />
         <div
           ref={scrollRef}
           className="h-full overflow-y-auto py-3"
@@ -443,66 +485,53 @@ export function SessionView({
             placePin(el)
           }}
         >
-          {history.isPending && <p className="px-6 py-4 text-xs text-ink-3">Loading history…</p>}
-          {history.isError && <p className="px-6 py-4 text-xs text-error">Could not load this session. {history.error.message}</p>}
-          <SessionCwd value={session.cwd}>
-            <div style={{ height: totalSize, position: 'relative' }}>
-              {virtualizer.getVirtualItems().map((item) => (
-                <div
-                  key={item.key}
-                  ref={virtualizer.measureElement}
-                  data-index={item.index}
-                  className="absolute inset-x-0"
-                  style={{ transform: `translateY(${item.start}px)` }}
-                >
-                  <Message message={listed[item.index]} results={results} flash={listed[item.index].uuid === flashId} />
-                </div>
-              ))}
-            </div>
-          </SessionCwd>
-
-          {live.draft && (
-            <div className="px-6 py-2">
-              <div className="w-full max-w-[80ch]">
-                <Markdown text={live.draft} streaming />
+          {/* One column, centered on the composer's, however wide the pane gets. */}
+          <div className="mx-auto w-full max-w-[calc(80ch+3rem)]">
+            {history.isPending && <p className="px-6 py-4 text-xs text-ink-3">Loading history…</p>}
+            {history.isError && <p className="px-6 py-4 text-xs text-error">Could not load this session. {history.error.message}</p>}
+            <SessionCwd value={session.cwd}>
+              <div style={{ height: totalSize, position: 'relative' }}>
+                {virtualizer.getVirtualItems().map((item) => (
+                  <div
+                    key={item.key}
+                    ref={virtualizer.measureElement}
+                    data-index={item.index}
+                    className="absolute inset-x-0"
+                    style={{ transform: `translateY(${item.start}px)` }}
+                  >
+                    <Message message={listed[item.index]} results={results} flash={listed[item.index].uuid === flashId} />
+                  </div>
+                ))}
               </div>
-            </div>
-          )}
-          {live.status === 'running' && !live.draft && <Working provider={provider} phase={live.phase} since={live.since} />}
+            </SessionCwd>
 
-          <div className="max-w-[calc(80ch+3rem)] space-y-2 px-6">
-            <AnimatePresence>
-              {live.approvals.map((a, i) =>
-                a.questions ? (
-                  <QuestionCard
-                    key={a.id}
-                    approval={a}
-                    focused={i === 0}
-                    onAnswer={(answers) => live.decide(a.id, answers ? 'allow' : 'deny', undefined, answers)}
+            {live.draft && (
+              <div className="px-6 py-2">
+                <div className="w-full max-w-[80ch]">
+                  <Markdown text={live.draft} streaming />
+                </div>
+              </div>
+            )}
+            {live.status === 'running' && !live.draft && <Working provider={provider} phase={live.phase} since={live.since} />}
+
+            <div className="space-y-2 px-6">
+              <AnimatePresence>
+                {failure && (
+                  <ErrorCard
+                    key={failure}
+                    text={failure}
+                    code={lastError ? undefined : live.errorCode}
+                    provider={provider}
+                    prompt={retry}
+                    disabled={liveElsewhere}
+                    onRetry={() => {
+                      stick.current = true
+                      live.send(retry, pickFor(session.sessionId))
+                    }}
                   />
-                ) : a.toolName === 'ExitPlanMode' && typeof a.input.plan === 'string' ? (
-                  <PlanCard key={a.id} approval={a} afterPlan={live.afterPlan} focused={i === 0} onDecide={(d, m) => live.decide(a.id, d, m)} />
-                ) : (
-                  <ApprovalCard key={a.id} approval={a} focused={i === 0} onDecide={(d, m) => live.decide(a.id, d, m)} />
-                ),
-              )}
-            </AnimatePresence>
-            <AnimatePresence>
-              {failure && (
-                <ErrorCard
-                  key={failure}
-                  text={failure}
-                  code={lastError ? undefined : live.errorCode}
-                  provider={provider}
-                  prompt={retry}
-                  disabled={liveElsewhere}
-                  onRetry={() => {
-                    stick.current = true
-                    live.send(retry, pickFor(session.sessionId))
-                  }}
-                />
-              )}
-            </AnimatePresence>
+                )}
+              </AnimatePresence>
+            </div>
           </div>
         </div>
 
@@ -514,21 +543,23 @@ export function SessionView({
               animate={{ opacity: 1, transform: 'translateY(0px)' }}
               exit={{ opacity: 0, transition: { duration: 0.1 } }}
               transition={{ duration: 0.16, ease }}
-              className="scroll-rise pointer-events-none absolute inset-x-0 top-0 z-10 flex justify-end px-6 pt-2 pb-6"
+              className="scroll-rise pointer-events-none absolute inset-x-0 top-0 z-10 pt-2 pb-6"
             >
-              <button
-                type="button"
-                onClick={jumpToPrompt}
-                aria-label={`Jump to your last message: ${promptText(listed[promptAt])}`}
-                className="squircle pressable pointer-events-auto flex max-w-[72ch] min-w-0 items-start gap-2 rounded-lg bg-paper-2 px-3 py-2 text-left ring-1 ring-hairline transition-colors duration-150 hover:bg-paper-3"
-              >
-                <span className="line-clamp-2 min-w-0 text-xs break-words text-ink-2">{promptText(listed[promptAt])?.replace(/\s+/g, ' ')}</span>
-                {pin === 'above' ? (
-                  <IconUp className="mt-px size-3.5 shrink-0 text-ink-3" aria-hidden />
-                ) : (
-                  <IconDown className="mt-px size-3.5 shrink-0 text-ink-3" aria-hidden />
-                )}
-              </button>
+              <div className="mx-auto flex w-full max-w-[calc(80ch+3rem)] justify-end px-6">
+                <button
+                  type="button"
+                  onClick={jumpToPrompt}
+                  aria-label={`Jump to your last message: ${promptText(listed[promptAt])}`}
+                  className="squircle pressable pointer-events-auto flex max-w-[72ch] min-w-0 items-start gap-2 rounded-lg bg-paper-2 px-3 py-2 text-left ring-1 ring-hairline transition-colors duration-150 hover:bg-paper-3"
+                >
+                  <span className="line-clamp-2 min-w-0 text-xs break-words text-ink-2">{promptText(listed[promptAt])?.replace(/\s+/g, ' ')}</span>
+                  {pin === 'above' ? (
+                    <IconUp className="mt-px size-3.5 shrink-0 text-ink-3" aria-hidden />
+                  ) : (
+                    <IconDown className="mt-px size-3.5 shrink-0 text-ink-3" aria-hidden />
+                  )}
+                </button>
+              </div>
             </motion.div>
           )}
         </AnimatePresence>
@@ -557,12 +588,59 @@ export function SessionView({
                 stick.current = true
                 scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' })
               }}
-              className="squircle pressable absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-ink px-3 py-1.5 text-2xs font-medium text-paper"
+              className={cn(
+                'squircle pressable absolute left-1/2 -translate-x-1/2 rounded-full bg-ink px-3 py-1.5 text-2xs font-medium text-paper transition-[bottom] duration-200',
+                // Above the compaction card or the context warning while one floats here.
+                live.compaction ? 'bottom-[5.5rem]' : fill.level ? 'bottom-[4.25rem]' : 'bottom-3',
+              )}
             >
               Jump to latest
             </motion.button>
           )}
         </AnimatePresence>
+
+        {/* One floating slot above the composer: a compaction in progress, else the context warning. */}
+        <div className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex justify-center px-6">
+          {live.compaction ? (
+            <Compacting compaction={live.compaction} tokens={live.compaction.preTokens ?? contextWindow?.used} onDismiss={live.dismissCompaction} />
+          ) : (
+            <ContextWarning
+              level={fill.level}
+              percent={fill.percent}
+              used={contextWindow?.used ?? 0}
+              size={contextWindow?.size ?? 0}
+              provider={provider}
+              canCompact={!busy && !liveElsewhere && rows.length > 0}
+              onCompact={provider === 'claude' ? () => live.send('/compact', {}) : undefined}
+              onDismiss={fill.dismiss}
+            />
+          )}
+        </div>
+      </div>
+
+      {/*
+        A question, a plan or an approval waits here, docked above the composer,
+        so it never sinks into a long stream or under the scroll position.
+      */}
+      <div className="max-h-[50vh] shrink-0 overflow-y-auto px-6">
+        <div className="mx-auto max-w-[80ch] space-y-2 pt-2 empty:pt-0">
+          <AnimatePresence>
+            {live.approvals.map((a, i) =>
+              a.questions ? (
+                <QuestionCard
+                  key={a.id}
+                  approval={a}
+                  focused={i === 0}
+                  onAnswer={(answers) => live.decide(a.id, answers ? 'allow' : 'deny', undefined, answers)}
+                />
+              ) : a.toolName === 'ExitPlanMode' && typeof a.input.plan === 'string' ? (
+                <PlanCard key={a.id} approval={a} afterPlan={live.afterPlan} focused={i === 0} onDecide={(d, m) => live.decide(a.id, d, m)} />
+              ) : (
+                <ApprovalCard key={a.id} approval={a} focused={i === 0} onDecide={(d, m) => live.decide(a.id, d, m)} />
+              ),
+            )}
+          </AnimatePresence>
+        </div>
       </div>
 
       <Composer

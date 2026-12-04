@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { HistoryMessage, Provider } from '@/lib/types'
-import { listen, send as wsSend, subscribe, type Approval, type Attached, type PermissionMode, type Phase, type RunStatus } from '@/lib/ws'
+import { listen, send as wsSend, subscribe, type Approval, type Attached, type Compaction, type PermissionMode, type Phase, type RunStatus } from '@/lib/ws'
 
 export type NewSessionOptions = { cwd: string; model?: string; effort?: string; permissionMode: 'default' | 'acceptEdits' | 'plan' | 'bypassPermissions' }
 
@@ -25,6 +25,8 @@ type LiveState = {
   since?: number
   /** The claude.ai link while Remote Control is on. */
   remote?: string
+  /** The latest compaction, from its start until the chat lets it go. */
+  compaction?: Compaction
 }
 
 export type { Attached } from '@/lib/ws'
@@ -42,6 +44,21 @@ export type SendOptions = {
 }
 
 const initial = (status: RunStatus = 'idle'): LiveState => ({ status, tail: [], draft: '', approvals: [] })
+
+/** The last mode each session reported in this tab, and the one plan mode returns to. */
+const seenModes = new Map<string, { mode: PermissionMode; afterPlan?: PermissionMode }>()
+
+/**
+ * The mode a new session started from this one should take: the session's
+ * own, or the one plan mode returns to (a fresh session never starts in plan).
+ * Undefined when this tab has not heard the session's mode.
+ */
+export function carriedMode(sessionId?: string): AppMode | undefined {
+  const seen = sessionId ? seenModes.get(sessionId) : undefined
+  if (!seen) return undefined
+  const mode = seen.mode === 'plan' ? (seen.afterPlan ?? 'default') : seen.mode
+  return mode === 'acceptEdits' || mode === 'bypassPermissions' ? mode : 'default'
+}
 
 export function useLiveSession(sessionId: string | undefined, provider: Provider = 'claude', initialStatus?: RunStatus) {
   const queryClient = useQueryClient()
@@ -76,6 +93,7 @@ export function useLiveSession(sessionId: string | undefined, provider: Provider
       if (e.sessionId !== sessionId) return
       switch (e.type) {
         case 'status':
+          if (e.permissionMode) seenModes.set(sessionId, { mode: e.permissionMode, afterPlan: e.afterPlan })
           setState((s) => ({
             ...s,
             status: e.status,
@@ -121,6 +139,12 @@ export function useLiveSession(sessionId: string | undefined, provider: Provider
         case 'remote':
           setState((s) => ({ ...s, remote: e.url }))
           break
+        case 'compact': {
+          const { type: _t, sessionId: _s, ...c } = e
+          // An end keeps the start time it followed, so the view can tell how long it took.
+          setState((s) => ({ ...s, compaction: { ...c, since: c.since ?? s.compaction?.since } }))
+          break
+        }
         case 'moved':
           // `/clear` (here or from a phone) continues in a new session; the open view follows it.
           void queryClient.invalidateQueries({ queryKey: ['sessions'] })
@@ -210,5 +234,8 @@ export function useLiveSession(sessionId: string | undefined, provider: Provider
   /** Forgets everything shown live, after the conversation was reset. */
   const reset = useCallback(() => setState(initial()), [])
 
-  return { ...state, send, setMode, setAfterPlan, decide, interrupt, reset }
+  /** Lets a finished or failed compaction go once the chat has shown it. */
+  const dismissCompaction = useCallback(() => setState((s) => (s.compaction?.state === 'running' ? s : { ...s, compaction: undefined })), [])
+
+  return { ...state, send, setMode, setAfterPlan, decide, interrupt, reset, dismissCompaction }
 }

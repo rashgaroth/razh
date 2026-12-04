@@ -14,6 +14,7 @@ export function Suggestions({
   active,
   status,
   multi,
+  opens,
   onPick,
   onHover,
 }: {
@@ -24,6 +25,8 @@ export function Suggestions({
   status?: string
   /** Tab adds another (commands); otherwise Tab picks like Enter. */
   multi: boolean
+  /** The active row is a folder: Tab opens it instead. */
+  opens?: boolean
   onPick: (index: number) => void
   onHover: (index: number) => void
 }) {
@@ -75,6 +78,11 @@ export function Suggestions({
         {multi && (
           <span>
             <kbd>Tab</kbd> add another
+          </span>
+        )}
+        {opens && (
+          <span>
+            <kbd>Tab</kbd> open folder
           </span>
         )}
         <span>
