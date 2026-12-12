@@ -66,6 +66,7 @@ export const runner = createRunner(
     publish(sessionId, event)
     scheduler.observe(sessionId, event)
     agentQueue.observe(sessionId, event)
+    agentSessions.observe(sessionId, event)
   },
   undefined,
   (sessionId, cwd) => ({ scheduler: schedulerTools(schedules, scheduler, sessionId, cwd), todos: todoTools(todos, sessionId) }),
@@ -117,7 +118,7 @@ export const agentQueue = createAgentQueue({
 })
 
 /** Agents' direct chats, and the agent behind any session it owns. */
-export const agentSessions = createAgentSessions({ workspaces, agents, items, send: runner.send })
+export const agentSessions = createAgentSessions({ workspaces, agents, send: runner.send })
 
 /** Test messages typed on the Inbox tab. */
 export const simulatedInbox = createSimulatedSource()

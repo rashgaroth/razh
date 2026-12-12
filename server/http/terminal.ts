@@ -30,7 +30,15 @@ export function onTerminalMessage(ws: ServerWebSocket<undefined>, msg: TermMessa
     case 'term-open': {
       if (typeof msg.cwd !== 'string' || !msg.cwd.startsWith('/') || !isDir(msg.cwd) || !isSize(msg.cols) || !isSize(msg.rows)) return
       ws.subscribe(termTopic(sessionId))
-      const buffer = terminals.open(sessionId, msg.cwd, msg.cols, msg.rows)
+      let buffer: string | undefined
+      try {
+        buffer = terminals.open(sessionId, msg.cwd, msg.cols, msg.rows)
+      } catch (err) {
+        // A folder the shell cannot enter (or one gone since the check) makes the spawn throw; unhandled, it would end the server.
+        ws.send(JSON.stringify({ type: 'term-data', sessionId, data: `\r\nThe shell could not start here: ${err instanceof Error ? err.message : String(err)}\r\n` } satisfies TermEvent))
+        ws.send(JSON.stringify({ type: 'term-exit', sessionId, code: null } satisfies TermEvent))
+        return
+      }
       if (buffer !== undefined) ws.send(JSON.stringify({ type: 'term-data', sessionId, data: buffer, replay: true } satisfies TermEvent))
       return
     }

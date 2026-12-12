@@ -6,6 +6,9 @@ import { strings } from '../workspace/db'
  * and the workspace folders it may change. Agents belong to one workspace.
  */
 
+/** How an agent session started: its direct chat with Dwi, or a task run. */
+export type SessionKind = 'chat' | 'task'
+
 /** Built-in Claude Code tools an agent can be given. */
 export const AGENT_TOOLS = ['Read', 'Grep', 'Glob', 'Edit', 'Write', 'Bash', 'WebSearch', 'WebFetch'] as const
 export type AgentTool = (typeof AGENT_TOOLS)[number]
@@ -144,6 +147,23 @@ export function createAgentStore(db: Database, onChange: (workspaceId: string) =
       db.query('UPDATE agents SET chat_session_id = ? WHERE id = ?').run(sessionId, id)
       onChange(a.workspaceId)
     },
+    /** Records that a session belongs to an agent, as its direct chat or as a task run. */
+    own(sessionId: string, agentId: string, kind: SessionKind) {
+      db.query('INSERT OR REPLACE INTO agent_sessions (session_id, agent_id, kind) VALUES (?, ?, ?)').run(sessionId, agentId, kind)
+    },
+    /** Who a session belongs to; the agent may since have been removed. */
+    owner: (sessionId: string) =>
+      db.query<{ agentId: string; kind: SessionKind }, [string]>('SELECT agent_id AS agentId, kind FROM agent_sessions WHERE session_id = ?').get(sessionId) ??
+      undefined,
+    /** Every session of the agents of a workspace, or of every agent when none is named. */
+    sessions: (workspaceId?: string, kind?: SessionKind) =>
+      db
+        .query<{ id: string }, [string | null, string | null]>(
+          `SELECT s.session_id AS id FROM agent_sessions s LEFT JOIN agents a ON a.id = s.agent_id
+           WHERE (?1 IS NULL OR a.workspace_id = ?1) AND (?2 IS NULL OR s.kind = ?2)`,
+        )
+        .all(workspaceId ?? null, kind ?? null)
+        .map((r) => r.id),
     /** The agent whose direct chat is this session. */
     byChat: (sessionId: string) => {
       const r = db.query<Row, [string]>('SELECT * FROM agents WHERE chat_session_id = ?').get(sessionId)

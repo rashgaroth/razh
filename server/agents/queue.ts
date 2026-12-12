@@ -58,6 +58,7 @@ export function createAgentQueue({ workspaces, agents, items, settings, send, st
     if (!ws) return
     const sessionId = crypto.randomUUID()
     const dir = workspaces.dir(ws.id)
+    agents.own(sessionId, agent.id, 'task')
     items.update(task.id, { status: 'running', sessionId, error: undefined, finishedAt: undefined, costUsd: undefined, tokens: undefined })
     try {
       await send(sessionId, taskPrompt(task, agent, ws, dir), {
@@ -103,11 +104,18 @@ export function createAgentQueue({ workspaces, agents, items, settings, send, st
       pump()
       return items.get(taskId)!
     },
-    /** Stops everything a workspace has going, before it is deleted. Its queued tasks leave the line first, so a run stopped here cannot start one of them. */
+    /**
+     * Stops everything a workspace has going, before its folder is removed: its
+     * queued tasks leave the line first, so a run stopped here cannot start one
+     * of them, then every session of its agents (task runs and chats) ends now.
+     */
     dropWorkspace(workspaceId: string) {
       const own = items.list(workspaceId).filter((t) => t.kind === 'task')
       for (const t of own) if (t.status === 'queued') items.update(t.id, { status: 'open' })
-      for (const t of own) if (t.status === 'running' || t.status === 'waiting') finish(t, { status: 'cancelled', error: 'The workspace was deleted.' })
+      for (const t of own)
+        if (t.status === 'running' || t.status === 'waiting') items.update(t.id, { status: 'cancelled', error: 'The workspace was deleted.', finishedAt: now() })
+      for (const id of agents.sessions(workspaceId)) stop(id)
+      pump()
     },
     /** Takes a task out of line, or stops its run. */
     cancel(taskId: string) {
@@ -116,11 +124,12 @@ export function createAgentQueue({ workspaces, agents, items, settings, send, st
       if (task.status === 'running' || task.status === 'waiting') return finish(task, { status: 'cancelled', error: 'Stopped by Dwi.' })
       if (task.status === 'queued') items.update(taskId, { status: 'open' })
     },
-    /** Stops every agent run and pauses the queue, so nothing new starts until it is resumed. */
+    /** Stops every agent run, direct chats included, and pauses the queue, so nothing new starts until it is resumed. */
     killAll() {
       settings.set('queue.paused', true)
       const live = items.withStatus(['running', 'waiting'])
       for (const task of live) finish(task, { status: 'cancelled', error: 'Stopped by Kill all.' })
+      for (const id of agents.sessions(undefined, 'chat')) stop(id)
       return live.length
     },
     resume() {

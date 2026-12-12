@@ -89,6 +89,15 @@ export function openWorkspaceDb(path = join(APP_DIR, 'workspace.db')) {
     );
     CREATE INDEX IF NOT EXISTS agent_usage_by_agent ON agent_usage (agent_id, at);
   `)
+  // Every session started for an agent, kept after a new chat, a rerun or the agent's removal replaces it, so none
+  // of them ever resumes as a plain chat outside the agent policy.
+  const ownersAreNew = !db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'agent_sessions'").get()
+  db.exec('CREATE TABLE IF NOT EXISTS agent_sessions (session_id TEXT PRIMARY KEY, agent_id TEXT NOT NULL, kind TEXT NOT NULL)')
+  if (ownersAreNew)
+    db.exec(`
+      INSERT OR IGNORE INTO agent_sessions SELECT chat_session_id, id, 'chat' FROM agents WHERE chat_session_id IS NOT NULL;
+      INSERT OR IGNORE INTO agent_sessions SELECT session_id, assignee, 'task' FROM items WHERE session_id IS NOT NULL AND assignee IN (SELECT id FROM agents);
+    `)
   if (ledgerIsNew)
     db.exec('INSERT INTO agent_usage (agent_id, at, tokens) SELECT assignee, finished_at, tokens FROM items WHERE tokens > 0 AND finished_at IS NOT NULL AND assignee IN (SELECT id FROM agents)')
   return db

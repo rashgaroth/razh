@@ -13,7 +13,7 @@ function NewTile({ onNew }: { onNew: () => void }) {
     <button
       type="button"
       onClick={onNew}
-      className="squircle pressable flex min-h-44 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-hairline text-xs font-medium text-ink-3 outline-none transition-colors duration-150 hover:bg-paper-2 hover:text-ink focus-visible:ring-2 focus-visible:ring-ink-3/50"
+      className="squircle pressable flex min-h-44 flex-col items-center justify-center gap-2 @max-md:min-h-16 @max-md:flex-row rounded-xl border border-dashed border-hairline text-xs font-medium text-ink-3 outline-none transition-colors duration-150 hover:bg-paper-2 hover:text-ink focus-visible:ring-2 focus-visible:ring-ink-3/50"
     >
       <IconNew className="size-6" />
       New workspace

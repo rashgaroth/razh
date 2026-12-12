@@ -148,3 +148,13 @@ test('dropping a workspace stops its runs without starting its queued tasks', as
   expect(items.get(a.id)!.status).toBe('cancelled')
   expect(items.get(b.id)!.status).toBe('open')
 })
+
+test('kill all and dropping a workspace stop the agents\' direct chats too', async () => {
+  const { queue, stopped, agents, agent, ws } = setup()
+  agents.own('chat-a', agent.id, 'chat')
+  queue.killAll()
+  expect(stopped).toContain('chat-a')
+  stopped.length = 0
+  queue.dropWorkspace(ws.id)
+  expect(stopped).toContain('chat-a')
+})

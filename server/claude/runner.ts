@@ -190,11 +190,12 @@ const VIEWER_HINT = [
 const IDLE_MS = 60 * 60_000
 
 /**
- * The mode an agent's run may take. Every other mode lets some tool calls skip
- * `canUseTool` (Bypass all of them, Accept edits any edit in its folders), and
- * with it the agent policy.
+ * The only mode an agent's run takes, whatever is picked. The others let some
+ * tool calls skip `canUseTool` (Bypass all of them, Accept edits any edit in
+ * its folders) and with it the agent policy, and Plan would never end: an
+ * agent has no ExitPlanMode.
  */
-const agentMode = (mode: PermissionMode): PermissionMode => (mode === 'plan' ? 'plan' : 'default')
+const agentMode = (): PermissionMode => 'default'
 
 const PERMISSION_MODES: readonly string[] = ['default', 'acceptEdits', 'plan', 'bypassPermissions', 'dontAsk', 'auto']
 
@@ -423,7 +424,7 @@ export function createRunner(
     const input = pushQueue<SDKUserMessage>()
     const pending = new Map<string, Pending>()
     const { sessionId, agent } = opts
-    if (agent) opts = { ...opts, permissionMode: agentMode(opts.permissionMode) }
+    if (agent) opts = { ...opts, permissionMode: agentMode() }
     noteMode(sessionId, modes.get(sessionId), opts.permissionMode)
     // Launched with the flag when Bypass is the mode now or the one plan mode returns to; never for an agent.
     const canBypass = !agent && (opts.permissionMode === 'bypassPermissions' || afterPlan.get(sessionId) === 'bypassPermissions')
@@ -462,7 +463,9 @@ export function createRunner(
           }
           // Plan mode asks for every tool. Planning on the way back to Bypass keeps Bypass's promise for everything but
           // edits (plan mode changes nothing), the plan approval and questions, which still come to the user.
+          // An agent's "ask" always reaches Dwi.
           if (
+            !agent &&
             run.mode === 'plan' &&
             afterPlan.get(run.sessionId) === 'bypassPermissions' &&
             !ask &&
@@ -591,7 +594,7 @@ export function createRunner(
   }
 
   async function applyMode(sessionId: string, run: Run, picked: PermissionMode) {
-    const mode = run.agent ? agentMode(picked) : picked
+    const mode = run.agent ? agentMode() : picked
     if (run.mode === mode) return
     await run.q.setPermissionMode(mode)
     noteMode(sessionId, run.mode, mode)

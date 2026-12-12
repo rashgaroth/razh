@@ -21,10 +21,20 @@ test("a direct chat starts with the agent's reach, and the agent's chat and task
   expect(resumed?.judge('Edit', { file_path: `${f.app}/x.ts` }).behavior).toBe('deny')
   expect(resumed?.judge('Edit', { file_path: `${f.web}/x.ts` }).behavior).toBe('allow')
 
-  const task = f.items.create(f.ws.id, { kind: 'task', title: 'Fix it', body: '', assignee: agent.id })
-  f.items.update(task.id, { sessionId: 'task-session' })
+  f.agents.own('task-session', agent.id, 'task')
   expect(sessions.runFor('task-session')?.append).toContain('You work unattended')
   expect(sessions.runFor('some-other-session')).toBeUndefined()
+
+  // A new chat replaces the agent's current one; the old one keeps the agent's reach, and so does a /clear.
+  const second = await sessions.start(agent.id, 'Another question')
+  expect(f.agents.get(agent.id)?.chatSessionId).toBe(second)
+  expect(sessions.runFor(chat)?.tools).toEqual(['Read', 'Edit'])
+  sessions.observe(chat, { type: 'moved', sessionId: chat, to: 'cleared' })
+  expect(sessions.runFor('cleared')?.append).toContain('talking with you directly')
+
+  // Once the agent is gone its sessions cannot run at all, not even as plain chats.
+  f.agents.remove(agent.id)
+  expect(() => sessions.runFor(chat)).toThrow('was removed')
 })
 
 test('a turned-off agent cannot open a chat', async () => {

@@ -1,5 +1,4 @@
-import type { AgentRun, SendOptions } from '../claude/runner'
-import type { ItemStore } from '../workspace/items'
+import type { AgentRun, SendOptions, ServerEvent } from '../claude/runner'
 import type { WorkspaceStore } from '../workspace/store'
 import { agentRun } from './brief'
 import type { AgentStore } from './store'
@@ -10,22 +9,30 @@ import type { AgentStore } from './store'
  * (the queue, the chat composer, a reply typed into a task's chat) runs it
  * with the agent's tools, folders and policy, never as a plain chat.
  */
-export function createAgentSessions({ workspaces, agents, items, send }: {
+export function createAgentSessions({ workspaces, agents, send }: {
   workspaces: WorkspaceStore
   agents: AgentStore
-  items: ItemStore
   send: (sessionId: string, text: string, opts: SendOptions) => Promise<void>
 }) {
   return {
-    /** The run options for a session that belongs to an agent, or undefined for any other session. */
+    /**
+     * The run options for a session that belongs to an agent, or undefined for
+     * any other session. Throws for a session whose agent or workspace is gone:
+     * it stays readable but never runs again, least of all as a plain chat.
+     */
     runFor(sessionId: string): AgentRun | undefined {
-      const chat = agents.byChat(sessionId)
-      const agent = chat ?? (() => {
-        const task = items.bySession(sessionId)
-        return task?.assignee ? agents.get(task.assignee) : undefined
-      })()
+      const owner = agents.owner(sessionId)
+      if (!owner) return undefined
+      const agent = agents.get(owner.agentId)
       const ws = agent && workspaces.get(agent.workspaceId)
-      return agent && ws ? agentRun(agent, ws, workspaces.dir(ws.id), chat ? 'chat' : 'task') : undefined
+      if (!agent || !ws) throw new Error('The agent this chat belongs to was removed, so it cannot continue.')
+      return agentRun(agent, ws, workspaces.dir(ws.id), owner.kind)
+    },
+    /** Follows `/clear`: the session it continues in belongs to the same agent. */
+    observe(sessionId: string, event: ServerEvent) {
+      if (event.type !== 'moved') return
+      const owner = agents.owner(sessionId)
+      if (owner) agents.own(event.to, owner.agentId, owner.kind)
     },
     /** Opens the agent's direct chat with its first message; returns the new session id. */
     async start(agentId: string, text: string) {
@@ -37,6 +44,7 @@ export function createAgentSessions({ workspaces, agents, items, send }: {
         throw new Error(`${agent.name} used its tokens for today. Raise its daily budget to keep talking.`)
       const sessionId = crypto.randomUUID()
       const dir = workspaces.dir(ws.id)
+      agents.own(sessionId, agent.id, 'chat')
       await send(sessionId, text, {
         newSession: { cwd: dir, model: agent.model, permissionMode: 'default' },
         agent: agentRun(agent, ws, dir, 'chat'),

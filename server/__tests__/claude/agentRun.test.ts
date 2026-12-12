@@ -58,4 +58,11 @@ test('an agent run never takes a mode that skips its policy', async () => {
     agent: { tools: ['Read'], dirs: [], append: '', maxTurns: 5, judge: (t, i) => judge(t, i, reach) },
   })
   expect(options).toMatchObject({ permissionMode: 'default', allowDangerouslySkipPermissions: false })
+  // Plan, with Bypass to return to, would let every "ask" through; an agent stays in Default.
+  await runner.setMode('22222222-2222-4222-8222-222222222222', 'plan')
+  await runner.send('33333333-3333-4333-8333-333333333333', 'Hi', {
+    newSession: { cwd: '/ws', permissionMode: 'plan' },
+    agent: { tools: ['Bash'], dirs: [], append: '', maxTurns: 5, judge: () => ({ behavior: 'ask', reason: 'Merging needs your approval.' }) },
+  })
+  expect(options.permissionMode).toBe('default')
 })

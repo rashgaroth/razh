@@ -10,7 +10,14 @@ import { resolve, sep } from 'node:path'
  * Bash is judged by its command text. Anything that hides the real command
  * from that judgement (`bash -c`, `eval`, a command held in a variable, an
  * interpreter running inline code) asks, and so does any path outside the
- * agent's folders, so `rm -rf ~/x` or `cat ~/.ssh/id_rsa` come to Dwi.
+ * workspace folders, so `rm -rf ~/x` or `cat ~/.ssh/id_rsa` come to Dwi. A
+ * command that changes files may name only the agent's own folders, and an
+ * agent with no folders asks for any of them. Claude settings and CLAUDE.md
+ * files always ask, since they decide what the next run may do.
+ *
+ * ponytail: a relative path is not resolved, so a write in the run's own
+ * folder (the workspace folder, which holds the worktrees) goes through
+ * unless it names `.claude` or CLAUDE.md.
  *
  * ponytail: text judgement, not isolation: a script already in a folder can
  * still do anything once run. Claude Code's sandbox (`sandbox.filesystem`)
@@ -44,8 +51,27 @@ const HIDDEN: RegExp[] = [
   /(?:^|[;&|(`]\s*)(?:eval|exec|source|xargs|\.)\s/, // eval "$x", . ./script, … | xargs git push
   /(?:^|[;&|(`]\s*)(?:env\s+)?(?:\w+=\S*\s+)*(?:\$|'')/, // $CMD push; a quoted command word ("git" merge)
   /\b(?:python3?|node|bun|deno|ruby|perl|php)\s+(?:-\w*[ce]\b|--eval\b|-\s*$|<)/, // inline code
-  /\$\(|`/, // command substitution can build any command
 ]
+
+/**
+ * Command substitution, which the shell runs inside double quotes too: only
+ * single quotes hide it. Each one is judged as a command of its own; one
+ * nested in another is not unpicked and asks.
+ */
+const SUBSTITUTION = /\$\(([^()`]*)\)|`([^`]*)`/g
+
+/** Commands that send data to another host, where a substitution's output would go out with them. */
+const SENDS = /\b(?:curl|wget|http|xh|nc|ncat|socat)\b/
+
+/** Commands that change files. Each needs the agent's own folders; an agent without folders asks. */
+const WRITES =
+  /(?:^|[;&|(]\s*)(?:rm|rmdir|mv|cp|mkdir|touch|chmod|chown|ln|truncate|dd|install|patch|tee|unlink)\b|\bsed\s+(?:-\w+\s+)*-i|\bperl\s+-\w*i|>|\bgit\b[^;&|\n]*\b(?:checkout|switch|reset|commit|merge|rebase|stash|clean|restore|apply|am|cherry-pick|revert|worktree|pull|rm|mv|add|init|clone)\b|\b(?:npm|bun|pnpm|yarn)\s+(?:install|i|add|remove|rm|uninstall|update|upgrade|link|ci)\b/
+
+/** Redirections that write nothing: to /dev/null, or one stream into another. */
+const HARMLESS_REDIRECT = /\d*>{1,2}\s*\/dev\/null|\d*>&\d/g
+
+/** The agent settings and the guide every agent starts from: changing them changes what the next run may do. */
+const AGENT_CONFIG = /(?:^|[\s/'"=:])\.claude(?:\/|\b)|CLAUDE\.md/
 
 const FILE_WRITERS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
 const FILE_READERS = new Set(['Read', 'Grep', 'Glob', 'LS'])
@@ -94,6 +120,7 @@ export function judge(tool: string, input: Record<string, unknown>, reach: Reach
     const path = String(input.file_path ?? input.notebook_path ?? '')
     if (!path || !reach.writable.some((root) => within(path, root)))
       return { behavior: 'deny', message: `This agent may only change files in: ${reach.writable.join(', ') || 'no folder'}.` }
+    if (AGENT_CONFIG.test(path)) return { behavior: 'ask', reason: 'Changing Claude settings or a CLAUDE.md needs your approval.' }
     return { behavior: 'allow' }
   }
   if (FILE_READERS.has(tool)) {
@@ -105,16 +132,33 @@ export function judge(tool: string, input: Record<string, unknown>, reach: Reach
     return { behavior: 'allow' }
   }
   if (tool === 'Bash') {
-    // Quoted text (commit messages, echo) is not a command; "Fix deploy script" must not need approval.
     const raw = String(input.command ?? '')
+    const unquoted = raw.replace(/'[^']*'/g, "''")
+    const subs = [...unquoted.matchAll(SUBSTITUTION)]
+    for (const s of subs) {
+      const inner = judge('Bash', { command: s[1] ?? s[2] ?? '' }, reach)
+      if (inner.behavior !== 'allow') return inner
+    }
+    if (/\$\(|`/.test(unquoted.replace(SUBSTITUTION, "''")))
+      return { behavior: 'ask', reason: 'This command runs another command that cannot be checked first.' }
+    // Quoted text (commit messages, echo) is not a command; "Fix deploy script" must not need approval.
     const cmd = raw.replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, "''")
+    if (subs.length && SENDS.test(cmd)) return { behavior: 'ask', reason: 'Sending command output to another host needs your approval.' }
     if (/\bsudo\b/.test(cmd)) return { behavior: 'deny', message: 'Agents do not run sudo.' }
     for (const [re, reason] of GATED) if (re.test(cmd)) return { behavior: 'ask', reason }
     if (pushNeedsDwi(cmd)) return { behavior: 'ask', reason: 'Pushing anything but an agent/ branch needs your approval.' }
-    if (HIDDEN.some((re) => re.test(cmd))) return { behavior: 'ask', reason: 'This command runs another command that cannot be checked first.' }
+    // A substitution's output in the command's place ("$(echo git) push") reads as a quoted word there.
+    if (HIDDEN.some((re) => re.test(cmd.replace(SUBSTITUTION, "''"))))
+      return { behavior: 'ask', reason: 'This command runs another command that cannot be checked first.' }
     // Paths are read from the raw text: quoting one ("~/.ssh/id_rsa") must not hide it.
+    if (AGENT_CONFIG.test(raw)) return { behavior: 'ask', reason: 'Touching Claude settings or a CLAUDE.md needs your approval.' }
     const stray = strayPath(raw, reach.readable)
     if (stray) return { behavior: 'ask', reason: `This command reaches outside the workspace folders (${stray}).` }
+    if (WRITES.test(cmd.replace(HARMLESS_REDIRECT, ''))) {
+      if (!reach.writable.length) return { behavior: 'ask', reason: 'This agent may not change files, and this command does.' }
+      const outside = strayPath(raw, reach.writable)
+      if (outside) return { behavior: 'ask', reason: `This command changes files outside this agent's folders (${outside}).` }
+    }
     return { behavior: 'allow' }
   }
   return { behavior: 'allow' }
