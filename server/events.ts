@@ -1,6 +1,7 @@
 import type { Server } from 'bun'
 import type { ServerEvent } from './claude/runner'
 import { createLedger } from './core/ledger'
+import type { TermEvent } from './term/pty'
 
 /**
  * Event fan-out from the runners to WebSocket subscribers, and the per-session
@@ -10,6 +11,9 @@ import { createLedger } from './core/ledger'
 
 /** The pub/sub topic a session's events go to. */
 export const topic = (sessionId: string) => `s:${sessionId}`
+
+/** The pub/sub topic a session's shell output goes to; only views showing the shell subscribe. */
+export const termTopic = (sessionId: string) => `t:${sessionId}`
 
 /** Sessions RAZH has run at least once; persisted so the mark survives restarts. */
 export const driven = createLedger()
@@ -24,8 +28,8 @@ export function attachServer(s: Server<undefined>) {
   server = s
 }
 
-/** An event for every open tab that belongs to no session: the schedule list changed. */
-export type AppEvent = { type: 'schedules' }
+/** An event for every open tab: the schedule list changed, or a chat's to-do note did (sent to all, so lists can mark it). */
+export type AppEvent = { type: 'schedules' } | { type: 'todos'; sessionId: string }
 
 /** Sends an app-wide event to every socket over the `all` topic. */
 export function broadcast(event: AppEvent) {
@@ -45,4 +49,9 @@ export function publish(sessionId: string, event: ServerEvent) {
   server?.publish(topic(sessionId), data)
   // Status changes also go to everyone, so list badges stay current.
   if (event.type === 'status') server?.publish('all', data)
+}
+
+/** Sends a session shell's output or exit to the views attached to it. */
+export function publishTerm(sessionId: string, event: TermEvent) {
+  server?.publish(termTopic(sessionId), JSON.stringify(event))
 }

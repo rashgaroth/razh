@@ -9,6 +9,8 @@ export type PendingSession = NewSessionOptions & {
   createdAt: number
   /** Images and PDFs sent with the first prompt. */
   attachments?: Attached[]
+  /** The first prompt was typed with `/plan`: it plans, and `permissionMode` is the mode the plan returns to. */
+  plan?: boolean
 }
 
 /**

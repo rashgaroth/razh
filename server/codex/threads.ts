@@ -1,4 +1,5 @@
 import { stashDataUrl } from '../core/images'
+import { splitPasted } from './pasted'
 import { CodexError, type createCodexRpc } from './rpc'
 
 type Rpc = ReturnType<typeof createCodexRpc>
@@ -44,7 +45,10 @@ export function toMessage(item: any): CodexMessage | null {
       const images = (item.content ?? [])
         .filter((c: any) => c.type === 'image')
         .map((c: any) => ({ type: 'image', id: stashDataUrl(c.url) }))
-      const content = [...(text.trim() ? [{ type: 'text', text }] : []), ...images]
+      // Long pastes went in as tagged text (pasted.ts); they come back as the same chips Claude's show.
+      const { pasted, rest } = splitPasted(text)
+      const docs = pasted.map((p) => ({ type: 'document', title: p.title, mediaType: 'text/plain', text: p.text }))
+      const content = [...docs, ...(rest.trim() ? [{ type: 'text', text: rest }] : []), ...images]
       return content.length ? { uuid: id, type: 'user', content } : null
     }
     case 'agentMessage':

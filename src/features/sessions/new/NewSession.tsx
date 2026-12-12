@@ -140,7 +140,9 @@ export function NewSession({ onStart }: { onStart: (sessionId: string) => void }
         return
       }
     }
-    addPending({ sessionId, provider, cwd, model: modelId, effort, permissionMode, prompt: text, attachments, createdAt: Date.now() })
+    // A typed `/plan` plans the first message only: Claude starts in the picked mode, so approving the plan returns to it.
+    const plan = provider === 'claude' && typedMode === 'plan'
+    addPending({ sessionId, provider, cwd, model: modelId, effort, permissionMode: plan ? mode : permissionMode, plan, prompt: text, attachments, createdAt: Date.now() })
     sessionStorage.removeItem(DRAFT_KEY)
     onStart(sessionId)
   }

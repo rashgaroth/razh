@@ -8,6 +8,27 @@ const MAX_PDF = 10 * MB
 const MAX_TOTAL = 24 * MB
 export const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 
+/** A paste this long becomes a chip instead of text in the field (mirrors MAX_PASTE in `server/http/socket.ts`). */
+const LONG_PASTE_CHARS = 2_000
+const LONG_PASTE_LINES = 40
+const MAX_PASTE = 500_000
+
+/** Whether pasted text is long enough to ride as a chip rather than sit in the field. */
+export function isLongPaste(text: string) {
+  if (text.length > LONG_PASTE_CHARS) return true
+  let lines = 1
+  for (let i = text.indexOf('\n'); i !== -1; i = text.indexOf('\n', i + 1)) if (++lines > LONG_PASTE_LINES) return true
+  return false
+}
+
+/** A long paste as an attachment named after how many came before it, or why it cannot be one. */
+export function pastedText(text: string, current: Attached[]): { added?: Attached; problem?: string } {
+  if (current.length >= MAX_ATTACHMENTS) return { problem: `Up to ${MAX_ATTACHMENTS} attachments per message.` }
+  if (text.length > MAX_PASTE) return { problem: `Pasted text is over ${MAX_PASTE.toLocaleString('en-US')} characters. Save it to a file and type @ to mention it.` }
+  const n = current.filter((a) => a.kind === 'text').length + 1
+  return { added: { id: crypto.randomUUID(), kind: 'text', name: `Pasted text ${n}`, mediaType: 'text/plain', data: text, url: '' } }
+}
+
 export const accepts = (pdf: boolean) => [...IMAGE_TYPES, ...(pdf ? ['application/pdf'] : [])].join(',')
 
 function read(file: File) {
@@ -25,7 +46,7 @@ function read(file: File) {
  */
 export async function toAttachments(files: File[], current: Attached[], pdf: boolean) {
   const added: Attached[] = []
-  let total = current.reduce((n, a) => n + (a.data.length * 3) / 4, 0)
+  let total = current.reduce((n, a) => n + (a.kind === 'text' ? a.data.length : (a.data.length * 3) / 4), 0)
   let problem: string | undefined
   for (const file of files) {
     const isPdf = file.type === 'application/pdf'

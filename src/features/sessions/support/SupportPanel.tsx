@@ -20,10 +20,12 @@ import { fileInfoQuery } from '../media/shared'
 import { OutputBox } from './OutputBox'
 import { PlanBox } from './PlanBox'
 import { useRepo, useStatus } from './git/model'
-import { procsOf } from './procs'
+import { procsOf } from './terminal/procs'
 import { SkillsBox } from './SkillsBox'
-import { TerminalPanel } from './TerminalPanel'
+import { TerminalPanel } from './terminal/TerminalPanel'
 import { ThinkingBox } from './ThinkingBox'
+import { TodoNote } from './TodoNote'
+import { useTodos } from './todos'
 import { useSessionContext } from './useSessionContext'
 
 type ToolUse = Extract<Block, { type: 'tool_use' }>
@@ -51,9 +53,9 @@ function pendingCommands(messages: HistoryMessage[], answered: Set<string>): Too
 
 /**
  * The right-hand column: what surrounds the conversation. The Session tab
- * holds its plan, skills, media, artifacts, latest thinking and changed
+ * holds the to-do note Claude left for the user, then its plan, skills, media, artifacts, latest thinking and changed
  * files, each box only when it has something to show; the Terminal tab the
- * commands it runs with their live output; the Git tab the repository.
+ * session's shell and the commands Claude runs; the Git tab the repository.
  */
 export function SupportPanel({
   session,
@@ -118,7 +120,9 @@ export function SupportPanel({
   // Only files that open: a local one shows once it is known to exist, so a gone file never lists as Missing.
   const infos = useQueries({ queries: mentioned.map(fileInfoQuery) })
   const outputs = mentioned.filter((o, i) => o.remote || infos[i].data?.exists === true)
-  const empty = !plan && skills.length === 0 && outputs.length === 0 && artifacts.length === 0 && !thinking && touches.length === 0
+  const todos = useTodos(session?.sessionId).data ?? []
+  const todosLeft = todos.filter((t) => !t.done).length
+  const empty = todos.length === 0 && !plan && skills.length === 0 && outputs.length === 0 && artifacts.length === 0 && !thinking && touches.length === 0
 
   return (
     <aside
@@ -135,7 +139,14 @@ export function SupportPanel({
           onChange={setTab}
           label="Context view"
           options={[
-            { value: 'session', label: 'Session', icon: IconSession, iconClass: 'text-unread' },
+            {
+              value: 'session',
+              label: 'Session',
+              icon: IconSession,
+              iconClass: 'text-unread',
+              badge: todosLeft,
+              badgeLabel: todosLeft === 1 ? 'to-do left' : 'to-dos left',
+            },
             {
               value: 'terminal',
               label: 'Terminal',
@@ -158,19 +169,23 @@ export function SupportPanel({
         </button>
       </header>
       {tab === 'terminal' ? (
-        <TerminalPanel key={session?.sessionId} running={procs.running} ended={procs.ended} />
+        <TerminalPanel key={session?.sessionId} sessionId={session?.sessionId} cwd={session?.cwd} running={procs.running} ended={procs.ended} />
       ) : tab === 'git' ? (
         <Suspense fallback={<div className="flex-1" />}>
           <GitPanel key={session?.cwd} cwd={session?.cwd} live={open} provider={session?.provider ?? 'claude'} />
         </Suspense>
       ) : (
-        <div className="flex min-h-0 flex-1 flex-col space-y-3 overflow-y-auto p-3">
+        <div
+          // Boxes clip their content, so flex would squash them instead of scrolling once the stack outgrows the column.
+          className="flex min-h-0 flex-1 flex-col space-y-3 overflow-y-auto p-3 [&>*]:shrink-0"
+        >
           {!session || empty ? (
             <EmptyState icon={IconLayers} hue={265} title="No context yet">
-              Plans, skills, output, artifacts, thinking and code changes show up here as the session works.
+              To-dos for you, plans, skills, output, artifacts, thinking and code changes show up here as the session works.
             </EmptyState>
           ) : (
             <>
+              {todos.length > 0 && <TodoNote sessionId={session.sessionId} todos={todos} />}
               {plan && <PlanBox plan={plan} />}
               {skills.length > 0 && <SkillsBox skills={skills} />}
               {outputs.length > 0 && <OutputBox outputs={outputs} cwd={session.cwd} />}

@@ -1,5 +1,6 @@
 import type { Approval, Attachment, Decision, Question, RunStatus, ServerEvent } from '../claude/runner'
 import { codexCostOf } from '../usage/pricing'
+import { pastedBlock } from './pasted'
 import type { createCodexRpc } from './rpc'
 import { toMessage, unwrapShell } from './threads'
 
@@ -300,9 +301,11 @@ export function createCodexRunner(makeRpc: () => Rpc, publish: (sessionId: strin
     /** `pick` is the model and effort picked in the composer; it moves this turn and the ones after it. */
     async send(threadId: string, text: string, attachments: Attachment[] = [], pick: { model?: string; effort?: string } = {}) {
       const run = await ensureLoaded(threadId)
+      // Codex has no document input, so long pastes ride in the prompt, tagged, ahead of the message.
+      const prompt = [...attachments.filter((a) => a.kind === 'text').map(pastedBlock), text].filter(Boolean).join('\n\n')
       const input = [
         ...attachments.filter((a) => a.kind === 'image').map((a) => ({ type: 'image', url: `data:${a.mediaType};base64,${a.data}` })),
-        ...(text ? [{ type: 'text', text, text_elements: [] }] : []),
+        ...(prompt ? [{ type: 'text', text: prompt, text_elements: [] }] : []),
       ]
       // A message sent while a turn runs steers that turn, like a queued follow-up.
       if (run.turnId && run.status !== 'idle') {

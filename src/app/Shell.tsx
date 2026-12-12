@@ -86,6 +86,8 @@ export function Shell() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Inside the Terminal tab's shell, Ctrl belongs to the shell (Ctrl+K, Ctrl+F, ...); ⌘ still reaches the app.
+      if (e.ctrlKey && !e.metaKey && e.target instanceof Element && e.target.closest('.xterm')) return
       const id = hotkeyFor(e)
       if (id && hotkeys.current(id)) e.preventDefault()
     }

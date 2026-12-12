@@ -116,10 +116,11 @@ export function slimBlock(block: Block): Block {
     const id = source?.type === 'base64' ? stashImage(source.media_type, source.data) : undefined
     return id ? { type: 'image', id } : { type: 'image' }
   }
-  // PDFs keep only their name; the bytes stay in the transcript.
+  // PDFs keep only their name; the bytes stay in the transcript. Pasted text keeps its text, for the chip to open.
   if (block.type === 'document') {
-    const source = block.source as { media_type?: unknown } | undefined
-    return { type: 'document', title: typeof block.title === 'string' ? block.title : undefined, mediaType: source?.media_type }
+    const source = block.source as { type?: unknown; media_type?: unknown; data?: unknown } | undefined
+    const text = source?.type === 'text' && typeof source.data === 'string' ? source.data : undefined
+    return { type: 'document', title: typeof block.title === 'string' ? block.title : undefined, mediaType: source?.media_type, ...(text !== undefined && { text }) }
   }
   return block
 }

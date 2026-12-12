@@ -167,7 +167,9 @@ export function useLiveSession(sessionId: string | undefined, provider: Provider
         sentAfter: queryClient.getQueryData<HistoryMessage[]>(['messages', sessionId])?.length ?? 0,
         content: [
           ...attachments.map((a) =>
-            a.kind === 'pdf' ? { type: 'document' as const, title: a.name } : { type: 'image' as const, url: a.url },
+            a.kind === 'image'
+              ? { type: 'image' as const, url: a.url }
+              : { type: 'document' as const, title: a.name, mediaType: a.mediaType, ...(a.kind === 'text' && { text: a.data }) },
           ),
           ...(text ? [{ type: 'text' as const, text }] : []),
         ],

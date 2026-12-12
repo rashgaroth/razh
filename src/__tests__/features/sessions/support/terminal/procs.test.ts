@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { procsOf } from '@/features/sessions/support/procs'
+import { procsOf } from '@/features/sessions/support/terminal/procs'
 import type { Shell } from '@/features/sessions/support/useSessionContext'
 import type { Block } from '@/lib/types'
 

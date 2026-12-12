@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { useState, type CSSProperties } from 'react'
 import IconImage from '~icons/solar/gallery-bold-duotone'
 import IconOpen from '~icons/solar/square-top-down-bold-duotone'
 import IconClose from '~icons/solar/close-circle-bold-duotone'
 import IconDocument from '~icons/solar/document-text-bold-duotone'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
+import { lineCount, PASTE_HUE, PastedTextDialog } from './PastedText'
 
 /** `url` previews an image that has not reached the server yet (an optimistic message). */
 export type ChatImage = { id?: string; url?: string; name: string }
@@ -95,15 +96,34 @@ export function ImageChip({ image, inline = false }: { image: ChatImage; inline?
   )
 }
 
-/** A PDF sent with a message: its name only, the bytes stay in the transcript. */
-export function DocumentChip({ title }: { title?: string }) {
-  return (
-    <span className="squircle inline-flex h-8 items-center gap-2 rounded-md bg-paper py-1 pr-2.5 pl-1 ring-1 ring-hairline ring-inset">
-      <span className="grid h-6 w-9 shrink-0 place-items-center rounded-sm bg-paper-3">
-        <IconDocument className="size-3.5 text-ink-3" aria-hidden />
+/**
+ * A document sent with a message. A PDF shows its name only (the bytes stay in
+ * the transcript); a long paste carries its `text` and opens it on click.
+ */
+export function DocumentChip({ title, text }: { title?: string; text?: string }) {
+  const [open, setOpen] = useState(false)
+  const chip = 'squircle inline-flex h-8 items-center gap-2 rounded-md bg-paper py-1 pr-2.5 pl-1 ring-1 ring-hairline ring-inset'
+  if (text === undefined)
+    return (
+      <span className={chip}>
+        <span className="grid h-6 w-9 shrink-0 place-items-center rounded-sm bg-paper-3">
+          <IconDocument className="size-3.5 text-ink-3" aria-hidden />
+        </span>
+        <span className="text-2xs font-medium whitespace-nowrap">{title ?? 'PDF'}</span>
       </span>
-      <span className="text-2xs font-medium whitespace-nowrap">{title ?? 'PDF'}</span>
-    </span>
+    )
+  const name = title ?? 'Pasted text'
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)} aria-label={`View ${name}`} className={cn(chip, 'pressable transition-colors duration-150 hover:bg-paper-3')}>
+        <span className="hue-tile grid h-6 w-9 shrink-0 place-items-center rounded-sm" style={{ '--h': PASTE_HUE } as CSSProperties}>
+          <IconDocument className="box-icon size-3.5" aria-hidden />
+        </span>
+        <span className="text-2xs font-medium whitespace-nowrap">{name}</span>
+        <span className="text-2xs whitespace-nowrap text-ink-3 tabular">{lineCount(text)}</span>
+      </button>
+      <PastedTextDialog name={name} text={text} open={open} onOpenChange={setOpen} />
+    </>
   )
 }
 

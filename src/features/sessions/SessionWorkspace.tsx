@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils'
 import { SessionView } from './chat/SessionView'
 import { ContextRing } from './support/ContextRing'
 import { SupportPanel } from './support/SupportPanel'
+import { useTodos } from './support/todos'
 import { useSessionContext } from './support/useSessionContext'
 import { useSessionTimeline } from './useSessionTimeline'
 
@@ -53,19 +54,23 @@ export function SessionWorkspace({ session, onOpenSession }: { session?: Session
   const busy = timeline.live.status === 'running' || timeline.live.status === 'waiting'
   const context = useSessionContext(session, busy || elsewhere)
   const window = context.data?.window
+  // With the column hidden, the toggle carries the to-do note's dot, so open items are never out of sight.
+  const todosLeft = (useTodos(id).data ?? []).filter((t) => !t.done).length
+  const flagged = !sideOpen && todosLeft > 0
 
   const toggle = (
     <button
       type="button"
       onClick={() => glide(() => (sideOpen ? side.current?.collapse() : side.current?.expand()))}
-      aria-label={sideOpen ? 'Hide context panel' : 'Show context panel'}
+      aria-label={sideOpen ? 'Hide context panel' : flagged ? `Show context panel, ${todosLeft} to-do${todosLeft === 1 ? '' : 's'} left` : 'Show context panel'}
       aria-pressed={sideOpen}
       className={cn(
-        'pressable grid size-7 place-items-center rounded-md transition-colors duration-150 hover:bg-paper-2 hover:text-ink',
+        'pressable relative grid size-7 place-items-center rounded-md transition-colors duration-150 hover:bg-paper-2 hover:text-ink',
         sideOpen ? 'text-ink' : 'text-ink-3',
       )}
     >
       <IconPanel className="size-4" />
+      {flagged && <span aria-hidden className="badge-pop absolute top-0.5 right-0.5 size-2 rounded-full bg-badge ring-2 ring-paper" />}
     </button>
   )
 

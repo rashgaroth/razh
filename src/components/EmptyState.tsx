@@ -23,7 +23,7 @@ export function EmptyState({
 }) {
   return (
     <div className={cn('empty-state flex flex-1 flex-col items-center justify-center gap-3 px-6 py-8 text-center', className)}>
-      <span aria-hidden className="empty-tile squircle grid size-11 place-items-center rounded-lg" style={{ '--h': hue } as CSSProperties}>
+      <span aria-hidden className="hue-tile squircle grid size-11 place-items-center rounded-lg" style={{ '--h': hue } as CSSProperties}>
         <Icon className="box-icon size-6" />
       </span>
       <div className="space-y-1">

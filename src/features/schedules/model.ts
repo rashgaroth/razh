@@ -39,7 +39,7 @@ const json = (method: string, body?: unknown) => ({ method, headers: { 'content-
 /** Every schedule, refetched whenever the server says the list changed (a run moved on, Claude made one). */
 export function useSchedules() {
   const queryClient = useQueryClient()
-  useEffect(() => listenApp(() => void queryClient.invalidateQueries({ queryKey: ['schedules'] })), [queryClient])
+  useEffect(() => listenApp((e) => void (e.type === 'schedules' && queryClient.invalidateQueries({ queryKey: ['schedules'] }))), [queryClient])
   // Next-run times count down on screen; a minute is fine-grained enough.
   return useQuery({ queryKey: ['schedules'], queryFn: () => api<Schedule[]>('/api/schedules'), refetchInterval: 60_000 })
 }

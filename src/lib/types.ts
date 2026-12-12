@@ -36,7 +36,8 @@ export type Block =
   | { type: 'tool_result'; tool_use_id: string; is_error: boolean; content: string }
   /** `url` is a local object URL on a message that has not round-tripped yet. */
   | { type: 'image'; id?: string; url?: string }
-  | { type: 'document'; title?: string; mediaType?: string }
+  /** A PDF (name only) or a long paste, which keeps its `text`. */
+  | { type: 'document'; title?: string; mediaType?: string; text?: string }
 
 export type HistoryMessage = {
   uuid: string

@@ -1,6 +1,6 @@
 import type { Block } from '@/lib/types'
-import { commandHint } from '../blocks/shell'
-import type { Foreground, Shell } from './useSessionContext'
+import { commandHint } from '../../blocks/shell'
+import type { Foreground, Shell } from '../useSessionContext'
 
 type ToolUse = Extract<Block, { type: 'tool_use' }>
 

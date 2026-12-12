@@ -5,6 +5,7 @@
 @import "@fontsource/poppins/latin-600.css";
 @import "@fontsource/geist-mono/latin-400.css";
 @import "@fontsource/geist-mono/latin-500.css";
+@import "@fontsource/patrick-hand/latin-400.css";
 
 @source "../../node_modules/streamdown/dist/*.js";
 @source "../../node_modules/@streamdown/code/dist/*.js";
@@ -58,6 +59,14 @@
   --plan: oklch(0.56 0.2 25);
   /* Meter rings (context window, plan usage) while there is room; amber and red reuse the status hues. */
   --meter-ok: oklch(0.58 0.14 250);
+  /* The to-do note: cream legal-pad paper, its adhesive band, the folded corner, blue rules and pencil ink. */
+  --note: oklch(0.962 0.058 96);
+  --note-band: oklch(0.935 0.074 94);
+  --note-fold: oklch(0.87 0.072 92);
+  --note-rule: oklch(0.62 0.09 240 / 0.24);
+  --note-ink: oklch(0.29 0.03 75);
+  --note-ink-2: oklch(0.47 0.04 80);
+  --note-shadow: oklch(0.42 0.04 80 / 0.14);
   /* Links are the one interactive hue: blue, AA on paper and paper-2. */
   --link: oklch(0.52 0.15 258);
   /* Diff line counts (+N −M); darker than the diff fills so small text stays AA. */
@@ -150,6 +159,14 @@
   --mode-edit: oklch(0.74 0.12 295);
   --plan: oklch(0.7 0.18 25);
   --meter-ok: oklch(0.72 0.12 250);
+  /* A dimmer slip in the dark, so it holds the eye without glaring. */
+  --note: oklch(0.83 0.072 94);
+  --note-band: oklch(0.795 0.084 92);
+  --note-fold: oklch(0.69 0.07 90);
+  --note-rule: oklch(0.42 0.08 240 / 0.24);
+  --note-ink: oklch(0.23 0.03 75);
+  --note-ink-2: oklch(0.36 0.04 80);
+  --note-shadow: oklch(0.08 0.01 70 / 0.5);
   --link: oklch(0.76 0.11 255);
   --diff-add-fg: oklch(0.78 0.13 150);
   --diff-del-fg: oklch(0.74 0.14 27);
@@ -165,6 +182,8 @@
 @theme inline {
   --font-sans: "Poppins", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "Geist Mono", ui-monospace, "SF Mono", monospace;
+  /* Handwriting, for the to-do note only. */
+  --font-hand: "Patrick Hand", "Bradley Hand", cursive;
 
   /* Small-by-preference type scale (base 12.5px). */
   --text-2xs: 10.5px;
@@ -214,6 +233,8 @@
   --color-pin: var(--pin);
   --color-plan: var(--plan);
   --color-meter-ok: var(--meter-ok);
+  --color-note-ink: var(--note-ink);
+  --color-note-ink-2: var(--note-ink-2);
   --color-link: var(--link);
   --color-diff-add: var(--diff-add-fg);
   --color-diff-del: var(--diff-del-fg);
@@ -617,12 +638,12 @@
   color: oklch(0.76 0.11 var(--h));
 }
 
-/* Empty states (`EmptyState`): the icon sits on a faint tile of its own hue, and the block settles in once. */
-.empty-tile {
+/* A faint tile in its own hue (`--h`) behind a `box-icon`: empty states and pasted-text chips. Empty states settle in once. */
+.hue-tile {
   background-color: oklch(0.95 0.03 var(--h));
   box-shadow: inset 0 0 0 1px oklch(0.55 0.13 var(--h) / 0.12);
 }
-.dark .empty-tile {
+.dark .hue-tile {
   background-color: oklch(0.3 0.05 var(--h));
   box-shadow: inset 0 0 0 1px oklch(0.76 0.11 var(--h) / 0.12);
 }
@@ -673,4 +694,128 @@
 .md svg g.node rect {
   rx: 6px;
   ry: 6px;
+}
+
+/*
+ * The to-do note: the one surface drawn as an object rather than a panel. A
+ * ruled slip with a soft contact shadow and a folded corner. No tilt: the
+ * note grows with its items, and a tall rotated slip reads as broken. Every line of text sits on a rule (`--note-line`).
+ */
+.todo-note {
+  --note-line: 24px;
+  filter: drop-shadow(0 1px 0 var(--note-shadow)) drop-shadow(0 6px 10px var(--note-shadow));
+  transition:
+    opacity 280ms var(--ease-out),
+    transform 280ms var(--ease-out);
+}
+@starting-style {
+  .todo-note {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.todo-paper {
+  position: relative;
+  background-color: var(--note);
+  border-radius: 3px;
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 16px), calc(100% - 16px) 100%, 0 100%);
+}
+.todo-paper::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 16px;
+  height: 16px;
+  background: linear-gradient(to top left, transparent 50%, var(--note-fold) 50%);
+}
+.todo-band {
+  height: calc(var(--note-line) + 8px);
+  padding-top: 6px;
+  background-color: var(--note-band);
+}
+.todo-lines {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0 calc(var(--note-line) - 1px),
+    var(--note-rule) calc(var(--note-line) - 1px) var(--note-line)
+  );
+}
+.todo-item {
+  line-height: var(--note-line);
+  color: var(--note-ink);
+  transition:
+    opacity 220ms var(--ease-out),
+    transform 220ms var(--ease-out);
+}
+@starting-style {
+  .todo-item {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+}
+.todo-item :focus-visible {
+  outline: 1.5px solid var(--note-ink);
+  outline-offset: 1px;
+  border-radius: 3px;
+}
+.todo-box {
+  fill: none;
+  stroke: var(--note-ink);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 160ms var(--ease-out);
+}
+.todo-item button:active .todo-box {
+  transform: scale(0.88);
+}
+.todo-check {
+  stroke-width: 2;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  transition: stroke-dashoffset 200ms var(--ease-out);
+}
+[aria-checked="true"] .todo-check {
+  stroke-dashoffset: 0;
+}
+.todo-text {
+  text-decoration: line-through 1.5px transparent;
+  transition:
+    color 200ms var(--ease-out),
+    text-decoration-color 200ms var(--ease-out);
+}
+[aria-checked="true"] .todo-text {
+  color: var(--note-ink-2);
+  text-decoration-color: var(--note-ink-2);
+}
+.todo-remove {
+  color: var(--note-ink-2);
+  opacity: 0.6;
+  transition:
+    opacity 150ms var(--ease-out),
+    transform 160ms var(--ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  .todo-remove {
+    opacity: 0;
+  }
+  .todo-item:hover .todo-remove {
+    opacity: 1;
+  }
+}
+.todo-remove:focus-visible {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .todo-note,
+  .todo-item {
+    transition: opacity 200ms var(--ease-out);
+  }
+  @starting-style {
+    .todo-note,
+    .todo-item {
+      transform: none;
+    }
+  }
 }

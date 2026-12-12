@@ -102,8 +102,11 @@ export type Decision = {
   answers?: Record<string, string[]>
 }
 
-/** A file sent with a message: an image or a PDF, base64 without the data-URL prefix. */
-export type Attachment = { kind: 'image' | 'pdf'; name: string; mediaType: string; data: string }
+/**
+ * Something sent with a message: an image or a PDF (base64 without the
+ * data-URL prefix), or a long paste kept out of the prompt (`text`, plain text).
+ */
+export type Attachment = { kind: 'image' | 'pdf' | 'text'; name: string; mediaType: string; data: string }
 
 export type SendOptions = {
   attachments?: Attachment[]
@@ -216,7 +219,9 @@ export function userMessage(text: string, attachments: Attachment[] = []): SDKUs
   const blocks = attachments.map((a) =>
     a.kind === 'pdf'
       ? { type: 'document' as const, title: a.name, source: { type: 'base64' as const, media_type: 'application/pdf' as const, data: a.data } }
-      : { type: 'image' as const, source: { type: 'base64' as const, media_type: a.mediaType as 'image/png', data: a.data } },
+      : a.kind === 'text'
+        ? { type: 'document' as const, title: a.name, source: { type: 'text' as const, media_type: 'text/plain' as const, data: a.data } }
+        : { type: 'image' as const, source: { type: 'base64' as const, media_type: a.mediaType as 'image/png', data: a.data } },
   )
   return {
     type: 'user',

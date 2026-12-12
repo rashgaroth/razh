@@ -39,6 +39,8 @@ export function Segmented<T extends string>({
   const pillId = useId()
   const refs = useRef<(HTMLButtonElement | null)[]>([])
   const index = options.findIndex((o) => o.value === value)
+  // A count badge hangs 6px past its segment's corner; a group that can show one spaces its segments so it never lands on the next.
+  const badged = options.some((o) => o.badge !== undefined)
 
   function move(delta: number) {
     const next = (index + delta + options.length) % options.length
@@ -50,7 +52,7 @@ export function Segmented<T extends string>({
     <div
       role="radiogroup"
       aria-label={label}
-      className={cn('squircle inline-flex h-9 items-center gap-0.5 rounded-lg bg-paper-2 p-1', className)}
+      className={cn('squircle inline-flex h-9 items-center rounded-lg bg-paper-2 p-1', badged ? 'gap-2' : 'gap-0.5', className)}
       onKeyDown={(e) => {
         const delta = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]
         if (delta) {

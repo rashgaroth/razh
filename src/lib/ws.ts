@@ -18,6 +18,10 @@ export type ServerEvent = { sessionId: string } & (
   | { type: 'moved'; to: string }
   /** Claude Code compacting the conversation: from its start until done (with sizes) or failed. */
   | ({ type: 'compact' } & Compaction)
+  /** The session shell's output; `replay` carries everything kept so far, for a view that just attached. */
+  | { type: 'term-data'; data: string; replay?: boolean }
+  /** The session shell ended (typed `exit`, killed, or its process died). */
+  | { type: 'term-exit'; code: number | null }
 )
 
 /** A compaction as the chat shows it; the CLI reports no progress between start and end. */
@@ -31,8 +35,8 @@ export type Compaction = {
   error?: string
 }
 
-/** An app-wide event that belongs to no session: the schedule list changed. */
-export type AppEvent = { type: 'schedules' }
+/** An app-wide event: the schedule list changed, or a chat's to-do note did. */
+export type AppEvent = { type: 'schedules' } | { type: 'todos'; sessionId: string }
 
 /** What a running agent is doing: thinking, running a tool (by name), writing its reply, or retrying a failed API call. */
 export type Phase = {
@@ -47,7 +51,8 @@ export type RunStatus = 'running' | 'waiting' | 'idle' | 'error'
 export type PermissionMode = 'default' | 'acceptEdits' | 'plan' | 'bypassPermissions' | 'dontAsk' | 'auto'
 
 /** A file sent with a message, base64 without the data-URL prefix. */
-export type Attachment = { kind: 'image' | 'pdf'; name: string; mediaType: string; data: string }
+/** Something sent with a message: an image or PDF (base64), or a long paste (`text`, plain text). */
+export type Attachment = { kind: 'image' | 'pdf' | 'text'; name: string; mediaType: string; data: string }
 
 /** An attachment as the composer holds it: the payload plus a preview URL for the optimistic message. */
 export type Attached = Attachment & { id: string; url: string; /** Image number, matching its `[Image #n]` marker in the text. */ n?: number }
@@ -117,7 +122,7 @@ function connect(): Promise<WebSocket> {
           }
           ws.onmessage = (e) => {
             const event = JSON.parse(String(e.data)) as ServerEvent | AppEvent
-            if (event.type === 'schedules') appListeners.forEach((l) => l(event))
+            if (event.type === 'schedules' || event.type === 'todos') appListeners.forEach((l) => l(event))
             else listeners.forEach((l) => l(event))
           }
           ws.onclose = () => {

@@ -6,12 +6,15 @@ import { createCodexRunner } from './codex/runner'
 import { createCodexThreads } from './codex/threads'
 import { PORT, VITE_PORT } from './config'
 import { createGuard } from './core/guard'
-import { broadcast, publish } from './events'
+import { broadcast, publish, publishTerm } from './events'
 import { createFolderTags } from './fs/tags'
 import { notify } from './schedule/notify'
 import { createScheduler } from './schedule/scheduler'
 import { createScheduleStore } from './schedule/store'
 import { schedulerTools } from './schedule/tools'
+import { createTerminals } from './term/pty'
+import { createTodoStore } from './todos/store'
+import { todoTools } from './todos/tools'
 import { createCodexIndexer } from './usage/codexIndexer'
 import { createIndexer } from './usage/indexer'
 
@@ -40,14 +43,20 @@ export async function freshUsage() {
 /** Schedules on disk; every change tells open tabs to refetch. */
 export const schedules = createScheduleStore(undefined, () => broadcast({ type: 'schedules' }))
 
-// Every Claude run here reports to the scheduler too (it follows the runs it started), and gets the @Scheduler tools.
+/** Each session's interactive shell, for the Terminal tab. */
+export const terminals = createTerminals(publishTerm)
+
+/** Each chat's to-do note; a change tells open tabs which session's note to refetch. */
+export const todos = createTodoStore(undefined, (sessionId) => broadcast({ type: 'todos', sessionId }))
+
+// Every Claude run here reports to the scheduler too (it follows the runs it started), and gets the @Scheduler and @Todos tools.
 export const runner = createRunner(
   (sessionId, event) => {
     publish(sessionId, event)
     scheduler.observe(sessionId, event)
   },
   undefined,
-  (sessionId, cwd) => ({ scheduler: schedulerTools(schedules, scheduler, sessionId, cwd) }),
+  (sessionId, cwd) => ({ scheduler: schedulerTools(schedules, scheduler, sessionId, cwd), todos: todoTools(todos, sessionId) }),
 )
 
 /** Fires schedules into new sessions; `index.ts` starts its clock. */

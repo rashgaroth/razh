@@ -5,11 +5,12 @@ import type { Attachment, Effort, ServerEvent } from '../claude/runner'
 import { SAFE_TYPES } from '../core/images'
 import { topic, turns } from '../events'
 import { errorMessage } from './respond'
+import { onTerminalMessage, type TermMessage } from './terminal'
 import { isClaudeEffort, isCodexEffort, isDir, isProvider, MODEL_NAME, MODES, UUID, type Provider } from './validate'
 
 /**
  * The live channel: a browser subscribes to sessions, sends turns, answers
- * approvals and switches modes. Runs report back through `publish` in events.ts.
+ * approvals and switches modes, and drives the session's shell (`terminal.ts`). Runs report back through `publish` in events.ts.
  */
 
 const MB = 1024 * 1024
@@ -19,6 +20,8 @@ const MAX_ATTACHMENTS = 10
 const MAX_IMAGE = 5 * MB
 const MAX_PDF = 10 * MB
 const MAX_ATTACHED = 24 * MB
+/** Characters in one long paste; well past any log or file worth pasting, short of the payload cap. */
+const MAX_PASTE = 500_000
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/
 
 const isAnswers = (v: unknown) =>
@@ -36,7 +39,14 @@ function validAttachments(v: unknown, provider: Provider): Attachment[] | undefi
   for (const a of v) {
     if (typeof a !== 'object' || a === null) return undefined
     const { kind, name, mediaType, data } = a as Record<string, unknown>
-    if (typeof name !== 'string' || name.length > 255 || typeof data !== 'string' || !BASE64.test(data)) return undefined
+    if (typeof name !== 'string' || name.length > 255 || typeof data !== 'string') return undefined
+    // A long paste is plain text; images and PDFs are base64.
+    if (kind === 'text') {
+      if (mediaType !== 'text/plain' || data.length > MAX_PASTE) return undefined
+      total += data.length
+      continue
+    }
+    if (!BASE64.test(data)) return undefined
     const bytes = Math.floor((data.length * 3) / 4)
     total += bytes
     if (kind === 'image' && (!SAFE_TYPES.has(mediaType as string) || bytes > MAX_IMAGE)) return undefined
@@ -75,6 +85,8 @@ async function onClientMessage(ws: ServerWebSocket<undefined>, raw: string) {
     return
   }
   if (typeof msg?.sessionId !== 'string' || !UUID.test(msg.sessionId)) return
+  // The Terminal tab's shell belongs to no agent; it only shares the session id.
+  if (String(msg.type).startsWith('term-')) return onTerminalMessage(ws, msg as unknown as TermMessage)
   const provider = msg.provider ?? 'claude'
   if (!isProvider(provider)) return
   const { sessionId } = msg
@@ -105,7 +117,7 @@ async function onClientMessage(ws: ServerWebSocket<undefined>, raw: string) {
         return
       case 'send': {
         const attachments = validAttachments(msg.attachments, provider)
-        if (!attachments) throw new Error('Attachments are too large or not an image or PDF.')
+        if (!attachments) throw new Error('Attachments are too large or not an image, PDF or pasted text.')
         if (typeof msg.text !== 'string' || msg.text.length > MAX_PROMPT || (!msg.text.trim() && !attachments.length)) return
         if (msg.permissionMode !== undefined && !MODES.includes(msg.permissionMode)) return
         // The composer's model and effort: a model name or alias, and an effort level or '' for the default.

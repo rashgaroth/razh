@@ -28,6 +28,10 @@ test('userMessage puts attachments before the text', () => {
     { type: 'text', text: 'what is this?' },
   ])
   expect(userMessage('hi').message.content).toBe('hi')
+  // A long paste goes as a plain-text document.
+  expect(userMessage('', [{ kind: 'text', name: 'Pasted text 1', mediaType: 'text/plain', data: 'line 1\nline 2' }]).message.content).toEqual([
+    { type: 'document', title: 'Pasted text 1', source: { type: 'text', media_type: 'text/plain', data: 'line 1\nline 2' } },
+  ])
   // An image with no text sends no empty text block.
   expect(userMessage('', [{ kind: 'image', name: 'a.png', mediaType: 'image/png', data: 'AAAA' }]).message.content).toHaveLength(1)
 })

@@ -6,8 +6,6 @@ import IconStop from '~icons/solar/stop-bold-duotone'
 import IconAttach from '~icons/solar/paperclip-bold-duotone'
 import IconFolder from '~icons/solar/folder-with-files-bold-duotone'
 import IconUpload from '~icons/solar/upload-minimalistic-bold-duotone'
-import IconRemove from '~icons/solar/close-circle-bold-duotone'
-import IconDocument from '~icons/solar/document-text-bold-duotone'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { api } from '@/lib/api'
 import {
@@ -28,7 +26,8 @@ import type { PermissionMode, RunStatus } from '@/lib/ws'
 import { cn } from '@/lib/utils'
 import { NO_ATTACHMENTS, useDrafts } from './drafts'
 import { agentRows } from './agents'
-import { accepts, toAttachments } from './attachments'
+import { AttachmentStrip } from './AttachmentStrip'
+import { accepts, isLongPaste, pastedText, toAttachments } from './attachments'
 import { EffortPicker, ModelPicker } from '../new/ModelPicker'
 import { ModeMenu } from './ModeMenu'
 import { ModeSweep } from './ModeSweep'
@@ -337,7 +336,7 @@ export function Composer({
     // Images go in the order their markers appear; one whose marker was deleted is dropped.
     const files = [
       ...markersIn(value).flatMap((n) => attachments.filter((a) => a.n === n)),
-      ...attachments.filter((a) => a.kind === 'pdf'),
+      ...attachments.filter((a) => a.kind !== 'image'),
     ]
     if (claude) {
       if (value === '/clear' && !files.length && onClear) {
@@ -366,8 +365,9 @@ export function Composer({
     reset()
   }
 
-  const pdfs = attachments.filter((a) => a.kind === 'pdf')
-  const canSend = !!text.trim() || pdfs.length > 0
+  // PDFs and long pastes sit above the text as chips; images are markers in it.
+  const chips = attachments.filter((a) => a.kind !== 'image')
+  const canSend = !!text.trim() || chips.length > 0
   // The image under the caret, shown above the composer (the list wins when both apply).
   const onMarker = focused && !showList ? markerAt(text, caret) : undefined
   const previewed = onMarker && attachments.find((a) => a.n === onMarker.n)
@@ -453,46 +453,7 @@ export function Composer({
           {claude && sweep > 0 && (
             <ModeSweep key={sweep} color={SWEEP_COLOR[mode ?? 'default'] ?? 'var(--ink-3)'} onRing={planOn || bypassOn} />
           )}
-          <AnimatePresence initial={false}>
-            {pdfs.length > 0 && (
-              <motion.ul
-                key="strip"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0, transition: { duration: 0.1 } }}
-                transition={{ duration: 0.16, ease }}
-                className="flex flex-wrap gap-1.5 px-0.5 pt-0.5 pb-1.5"
-                aria-label="Attachments"
-              >
-                <AnimatePresence initial={false}>
-                  {pdfs.map((a) => (
-                    <motion.li
-                      key={a.id}
-                      layout="position"
-                      initial={{ opacity: 0, transform: 'scale(0.95)' }}
-                      animate={{ opacity: 1, transform: 'scale(1)' }}
-                      exit={{ opacity: 0, transform: 'scale(0.95)', transition: { duration: 0.1 } }}
-                      transition={{ duration: 0.16, ease }}
-                      className="squircle group flex h-8 items-center gap-2 rounded-md bg-paper py-1 pr-1 pl-1 ring-1 ring-hairline ring-inset"
-                    >
-                      <span className="grid h-6 w-9 shrink-0 place-items-center rounded-sm bg-paper-3">
-                        <IconDocument className="size-3.5 text-ink-3" aria-hidden />
-                      </span>
-                      <span className="max-w-40 truncate text-2xs font-medium">{a.name}</span>
-                      <button
-                        type="button"
-                        onClick={() => remove(a.id)}
-                        aria-label={`Remove ${a.name}`}
-                        className="pressable grid size-6 place-items-center rounded-sm text-ink-3 transition-colors duration-150 hover:bg-paper-2 hover:text-ink"
-                      >
-                        <IconRemove className="size-3.5" />
-                      </button>
-                    </motion.li>
-                  ))}
-                </AnimatePresence>
-              </motion.ul>
-            )}
-          </AnimatePresence>
+          <AttachmentStrip items={chips} onRemove={remove} />
 
             <div className="relative min-w-0">
               <div
@@ -521,9 +482,17 @@ export function Composer({
                 onScroll={(e) => backdrop.current && (backdrop.current.scrollTop = e.currentTarget.scrollTop)}
                 onPaste={(e) => {
                   const pasted = [...e.clipboardData.files]
-                  if (!pasted.length) return
+                  if (pasted.length) {
+                    e.preventDefault()
+                    return void attach(pasted)
+                  }
+                  // A long paste rides as a chip, so the field stays light and the chat bubble stays short.
+                  const plain = e.clipboardData.getData('text/plain')
+                  if (!isLongPaste(plain)) return
                   e.preventDefault()
-                  void attach(pasted)
+                  const { added, problem } = pastedText(plain, attachments)
+                  setProblem(problem)
+                  if (added) setAttachments((a) => [...a, added])
                 }}
                 onKeyDown={(e) => {
                   if (e.nativeEvent.isComposing) return

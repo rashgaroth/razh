@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { resetSession } from '../../claude/sessions'
+import { resetSession, slimBlock } from '../../claude/sessions'
 
 test('resetSession moves the transcript and its subagent folder to the Trash, and refuses unknown sessions', async () => {
   const home = mkdtempSync(join(tmpdir(), 'razh-reset-'))
@@ -22,4 +22,18 @@ test('resetSession moves the transcript and its subagent folder to the Trash, an
 
   await expect(resetSession(id, { home })).rejects.toThrow('Session not found.')
   rmSync(home, { recursive: true, force: true })
+})
+
+test('slimBlock keeps a pasted text document whole and a PDF as its name only', () => {
+  expect(slimBlock({ type: 'document', title: 'Pasted text 1', source: { type: 'text', media_type: 'text/plain', data: 'a\nb' } })).toEqual({
+    type: 'document',
+    title: 'Pasted text 1',
+    mediaType: 'text/plain',
+    text: 'a\nb',
+  })
+  expect(slimBlock({ type: 'document', title: 'spec.pdf', source: { type: 'base64', media_type: 'application/pdf', data: 'AAAA' } })).toEqual({
+    type: 'document',
+    title: 'spec.pdf',
+    mediaType: 'application/pdf',
+  })
 })

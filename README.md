@@ -61,6 +61,8 @@ Bun.serve  (server/)
    ├─ schedule/     store.ts (schedules.json), due.ts (cron in local time),
    │                scheduler.ts (30 s tick, runs and their results),
    │                tools.ts (the @Scheduler MCP server), notify.ts
+   ├─ todos/        store.ts (todos.json), tools.ts (the @Todos MCP server)
+   ├─ term/         pty.ts (each session's interactive shell on a native PTY)
    ├─ account/      limits.ts (plan usage, context sizes), login.ts
    ├─ core/         guard, ledger, images, trash and small shared helpers
    ├─ usage/        incremental index of Claude and Codex transcript usage into
@@ -78,6 +80,17 @@ A schedule is a prompt Claude runs in a folder on a cron, each time in a new ses
 - Runs the scheduler starts do not get the scheduler tools, so an unattended run cannot create or change schedules. They default to Bypass, since nobody is there to approve tools; a run that does ask waits and sends a macOS notification, as does every finished or failed run.
 - Cron is read in the Mac's local time zone.
 
+### Terminal
+
+The context panel's Terminal tab opens a real shell for the session: your login shell (`$SHELL -l`) on a PTY (Bun's native `terminal` spawn option), started in the session's folder and shown with xterm.js over the same WebSocket as the chat (`term-*` messages, behind the same token and origin check). Each session has one shell; leaving the tab or reloading the page detaches from it, and the last 256 KB of output is replayed on the way back. Inside it, Ctrl shortcuts belong to the shell; ⌘ shortcuts still reach the app.
+
+- Shells end with the server. Under `bun run dev` every server restart (after a code change, once nothing is running) ends them; the tab offers Start again.
+- Next to the shell, each command of Claude's worth watching has its own tab: a foreground command (tests, a build) while it runs, and a background one (a dev server) for as long as it runs and, once ended, until you close its tab.
+
+### To-dos
+
+Every Claude run here also gets an in-process `todos` MCP server (`@Todos`). Its instructions tell Claude that when work is finished and something is left only the user can do (test a result, open a page, find an image, supply a key), it adds one short line per action to the chat's to-do note, besides saying it in the reply. The note sits on top of the context panel's Session tab; the Session segment carries the count of open items, and the panel toggle in the chat header shows a dot while the panel is hidden. Ticking an item strikes it through; Claude can tick items too once you say they are done. Codex runs do not get the tools.
+
 ### Shortcuts
 
 | Keys | Does |
@@ -86,7 +99,7 @@ A schedule is a prompt Claude runs in a folder on a cron, each time in a new ses
 | ⌘F | Find in the open session: plain, whole word (⌥W) or regex (⌥R), match case (⌥C); Enter / ⇧Enter step through matches |
 | ⌘⇧F | Search sessions in the sidebar |
 | ⌘S | Context panel, Session tab (opens the panel if hidden) |
-| ⌘J | Context panel, Terminal tab: running commands and their live output |
+| ⌘J | Context panel, Terminal tab: the session's shell, and Claude's commands with their live output |
 | ⌘G | Context panel, Git tab |
 | ⌘⇧S | Schedules |
 
@@ -159,6 +172,7 @@ The panel's header switches between **Session** (the boxes above) and **Git**. T
 | `~/.razh/usage.db` | Usage index; safe to delete, it is rebuilt from transcripts |
 | `~/.razh/pinned.json` | Pinned folders |
 | `~/.razh/schedules.json` | Schedules and their last 50 runs each |
+| `~/.razh/todos.json` | Each chat's to-do note |
 | `~/.razh/folder-tags.json` | Color tags on project folders |
 | `~/.razh/token` | Local access token |
 

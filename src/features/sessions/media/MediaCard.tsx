@@ -1,10 +1,10 @@
-import IconOpen from '~icons/solar/square-top-down-bold-duotone'
 import IconMissing from '~icons/solar/file-corrupted-bold-duotone'
 import IconPdf from '~icons/solar/document-text-bold-duotone'
 import type { Output } from './outputs'
 import { cn } from '@/lib/utils'
 import { AudioPlayer } from './AudioPlayer'
 import { ImageCard } from './ImageCard'
+import { MediaActions } from './parts'
 import { fileUrl, formatSize, useFileInfo, type FileInfo } from './shared'
 import { VideoPlayer } from './VideoPlayer'
 
@@ -20,24 +20,22 @@ function Missing({ output }: { output: Output }) {
   )
 }
 
+/** A PDF opens in its own tab from anywhere on the card; Finder and the tab are also offered at its end, like every media card. */
 function PdfCard({ output, info }: { output: Output; info?: FileInfo }) {
   return (
-    <a
-      href={fileUrl(output, info?.mtime)}
-      target="_blank"
-      rel="noreferrer"
-      className="squircle pressable group flex w-full max-w-md items-center gap-3 rounded-lg bg-paper-2 p-2 pr-3 transition-colors duration-150 hover:bg-paper-3"
-    >
-      <span className="squircle relative grid h-11 w-9 shrink-0 place-items-center rounded-md bg-paper ring-1 ring-hairline ring-inset">
-        <IconPdf className="size-4 text-ink-3" aria-hidden />
-        <span className="absolute bottom-1 text-[9px] leading-none font-semibold tracking-wide text-ink-3">PDF</span>
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-xs font-medium">{output.name}</span>
-        <span className="block truncate text-2xs text-ink-3 tabular">{[formatSize(info?.size), 'Opens in a new tab'].filter(Boolean).join(' · ')}</span>
-      </span>
-      <IconOpen className="size-4 shrink-0 text-ink-3 transition-colors duration-150 group-hover:text-ink" aria-hidden />
-    </a>
+    <div className="squircle flex w-full max-w-md items-center gap-2 rounded-lg bg-paper-2 p-2 pr-1.5 transition-colors duration-150 has-[a:hover]:bg-paper-3">
+      <a href={fileUrl(output, info?.mtime)} target="_blank" rel="noreferrer" className="pressable flex min-w-0 flex-1 items-center gap-3">
+        <span className="squircle relative grid h-11 w-9 shrink-0 place-items-center rounded-md bg-paper ring-1 ring-hairline ring-inset">
+          <IconPdf className="size-4 text-ink-3" aria-hidden />
+          <span className="absolute bottom-1 text-[9px] leading-none font-semibold tracking-wide text-ink-3">PDF</span>
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-xs font-medium">{output.name}</span>
+          <span className="block truncate text-2xs text-ink-3 tabular">{[formatSize(info?.size), 'Opens in a new tab'].filter(Boolean).join(' · ')}</span>
+        </span>
+      </a>
+      <MediaActions output={output} info={info} />
+    </div>
   )
 }
 

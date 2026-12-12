@@ -252,7 +252,7 @@ function Message({ message, results, flash }: { message: HistoryMessage; results
           if (block.type === 'document')
             return (
               <div key={i} className="pt-1.5 first:pt-0">
-                <DocumentChip title={block.title} />
+                <DocumentChip title={block.title} text={block.text} />
               </div>
             )
           return null
@@ -341,6 +341,8 @@ export function SessionView({
     if (first)
       send(first.prompt, {
         attachments: first.attachments,
+        // The run starts in the picked mode and this message switches it to plan, so the server keeps the mode to return to.
+        permissionMode: first.plan ? 'plan' : undefined,
         newSession:
           first.provider === 'claude'
             ? { cwd: first.cwd, model: first.model, effort: first.effort, permissionMode: first.permissionMode }
@@ -657,7 +659,8 @@ export function SessionView({
           stick.current = true
           // A session opened by Clear is created by its first message.
           const p = takeNewSession(session.sessionId)
-          const newSession = p && { cwd: p.cwd, model: p.model, effort: p.effort, permissionMode: opts.permissionMode ?? p.permissionMode }
+          // Starts in the session's mode; a typed `/plan` rides on the message (`opts`), so approving the plan returns to that mode.
+          const newSession = p && { cwd: p.cwd, model: p.model, effort: p.effort, permissionMode: p.permissionMode }
           live.send(text, { ...opts, newSession })
         }}
         onSetMode={live.setMode}
