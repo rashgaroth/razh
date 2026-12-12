@@ -21,8 +21,11 @@ export const slug = (s: string) =>
 /** The folder where an agent makes its git worktrees, inside the workspace's own folder. */
 export const worktreeRoot = (wsDir: string) => join(wsDir, 'worktrees')
 
-/** The run options for `agent` working in `ws`, whose own folder is `wsDir`. */
-export function agentRun(agent: Agent, ws: Workspace, wsDir: string): AgentRun {
+/**
+ * The run options for `agent` working in `ws`, whose own folder is `wsDir`:
+ * unattended on a task, or talking with Dwi in its direct chat.
+ */
+export function agentRun(agent: Agent, ws: Workspace, wsDir: string, mode: 'task' | 'chat' = 'task'): AgentRun {
   const reach = { tools: agent.tools, writable: [...agent.folders, worktreeRoot(wsDir)], readable: [...ws.folders, wsDir] }
   return {
     tools: agent.tools,
@@ -32,7 +35,9 @@ export function agentRun(agent: Agent, ws: Workspace, wsDir: string): AgentRun {
     append: [
       `You are "${agent.name}", an agent in the "${ws.name}" workspace. Your role: ${agent.role}.`,
       agent.prompt,
-      'You work unattended. Dwi, the owner, reads your final reply later. Do not ask questions: make a sensible call and say what you assumed.',
+      mode === 'task'
+        ? 'You work unattended. Dwi, the owner, reads your final reply later. Do not ask questions: make a sensible call and say what you assumed.'
+        : `Dwi, the owner, is talking with you directly. Answer within your role. When asked to change code, work on a new \`agent/${slug(agent.name)}/…\` branch in a git worktree under ${worktreeRoot(wsDir)}, never on a checked-out branch; merging and deploying stay Dwi's.`,
     ].join('\n\n'),
   }
 }

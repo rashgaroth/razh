@@ -57,10 +57,10 @@ export function ItemRow({ item, agents, open, active, onToggle, onOpenChat }: {
           type="button"
           onClick={onToggle}
           aria-expanded={open}
-          className="pressable flex min-w-0 flex-1 items-center gap-2.5 rounded-md px-2 py-1.5 text-left outline-none hover:bg-paper-2 focus-visible:bg-paper-2"
+          className="pressable flex min-w-0 flex-1 items-center gap-2.5 rounded-md px-2 py-1.5 text-left outline-none hover:bg-paper-2 focus-visible:bg-paper-2 @max-md:flex-wrap @max-md:gap-x-3 @max-md:gap-y-1"
         >
-          {task && <TaskState status={item.status} className="w-26" />}
-          <span className={cn('min-w-0 flex-1 truncate text-xs', item.status === 'done' && 'text-ink-3 line-through decoration-ink-3/50')}>{item.title}</span>
+          {task && <TaskState status={item.status} className="w-26 @max-md:w-auto" />}
+          <span className={cn('min-w-0 flex-1 truncate text-xs @max-md:order-first @max-md:basis-full', item.status === 'done' && 'text-ink-3 line-through decoration-ink-3/50')}>{item.title}</span>
           {item.origin !== 'manual' && <IconInbox className="size-3.5 shrink-0 text-ink-3" aria-label="From the inbox" />}
           {item.reports > 1 && (
             <span className="shrink-0 rounded-full bg-paper-3 px-1.5 text-2xs font-medium text-ink-2 tabular" aria-label={`${item.reports} reports`}>

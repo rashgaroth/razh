@@ -1,0 +1,36 @@
+import { expect, test } from 'bun:test'
+import { createAgentSessions } from '../../agents/chat'
+import type { SendOptions } from '../../claude/runner'
+import { fixture } from '../workspace/fixture'
+
+const agentInput = (folders: string[]) => ({ name: 'Fullstack', role: 'Fixes bugs', prompt: 'Be careful.', folders, dailyTokens: 100_000, enabled: true })
+
+test("a direct chat starts with the agent's reach, and the agent's chat and task sessions resume with it", async () => {
+  const f = fixture()
+  const agent = f.agents.create(f.ws.id, { ...agentInput([f.web]), tools: ['Read', 'Edit'] })
+  const sent: { sessionId: string; opts: SendOptions }[] = []
+  const sessions = createAgentSessions({ ...f, send: async (sessionId, _text, opts) => void sent.push({ sessionId, opts }) })
+
+  const chat = await sessions.start(agent.id, 'What does the checkout do?')
+  expect(f.agents.get(agent.id)?.chatSessionId).toBe(chat)
+  expect(sent[0]?.opts.newSession?.cwd).toBe(f.workspaces.dir(f.ws.id))
+  expect(sent[0]?.opts.agent?.tools).toEqual(['Read', 'Edit'])
+  expect(sent[0]?.opts.agent?.append).toContain('talking with you directly')
+
+  const resumed = sessions.runFor(chat)
+  expect(resumed?.judge('Edit', { file_path: `${f.app}/x.ts` }).behavior).toBe('deny')
+  expect(resumed?.judge('Edit', { file_path: `${f.web}/x.ts` }).behavior).toBe('allow')
+
+  const task = f.items.create(f.ws.id, { kind: 'task', title: 'Fix it', body: '', assignee: agent.id })
+  f.items.update(task.id, { sessionId: 'task-session' })
+  expect(sessions.runFor('task-session')?.append).toContain('You work unattended')
+  expect(sessions.runFor('some-other-session')).toBeUndefined()
+})
+
+test('a turned-off agent cannot open a chat', async () => {
+  const f = fixture()
+  const agent = f.agents.create(f.ws.id, { ...agentInput([]), tools: ['Read'], enabled: false })
+  const sessions = createAgentSessions({ ...f, send: async () => {} })
+  expect(sessions.start(agent.id, 'hi')).rejects.toThrow('turned off')
+  expect(f.agents.get(agent.id)?.chatSessionId).toBeUndefined()
+})

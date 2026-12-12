@@ -13,7 +13,7 @@ const LIMITS = Array.from({ length: MAX_CONCURRENCY }, (_, i) => ({ value: Strin
  * what waits, how many may run at once, and Kill all (held, never a dialog),
  * which stops every agent run and pauses the queue until Resume.
  */
-export function QueueBar() {
+export function QueueBar({ className }: { className?: string }) {
   const queue = useQueue()
   const act = useCall((body: Record<string, unknown>) => api<QueueState>('/api/queue', send('POST', body)))
   const q = queue.data
@@ -21,7 +21,7 @@ export function QueueBar() {
   const live = q.running + q.waiting
 
   return (
-    <section aria-label="Agent queue" className="space-y-2.5 border-t border-hairline px-3 pt-3 pb-3">
+    <section aria-label="Agent queue" className={cn('space-y-2.5', className)}>
       <div className="flex items-center gap-2 text-2xs">
         <span className="relative grid size-2 place-items-center" aria-hidden>
           {live > 0 && !q.paused && <span className="absolute inset-0 rounded-full bg-running motion-safe:animate-[breathe_2.4s_var(--ease-in-out)_infinite]" />}

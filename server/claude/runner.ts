@@ -264,6 +264,8 @@ export function createRunner(
   publish: (sessionId: string, event: ServerEvent) => void,
   modesFile = join(APP_DIR, 'modes.json'),
   tools?: RunTools,
+  /** The agent a resumed session belongs to, so a reply typed into an agent's chat keeps its tools and policy. */
+  agentFor: (sessionId: string) => AgentRun | undefined = () => undefined,
 ) {
   const runs = new Map<string, Run>()
   /**
@@ -562,7 +564,8 @@ export function createRunner(
       })
     const info = await getSessionInfo(sessionId)
     if (!info?.cwd) throw new Error('Session not found.')
-    return start({ sessionId, resume: true, cwd: info.cwd, model, effort, permissionMode: mode ?? 'default' })
+    const agent = agentFor(sessionId)
+    return start({ sessionId, resume: true, cwd: info.cwd, model, effort, permissionMode: mode ?? 'default', agent })
   }
 
   /** Moves a live run to the picked model and effort, if either differs from what it runs on. */

@@ -10,6 +10,10 @@ export type GuideState = 'none' | 'generating' | 'ready' | 'error'
 export type Workspace = {
   id: string
   name: string
+  /** One line on what it is for; empty until written or taken from its CLAUDE.md. */
+  description: string
+  /** Key into the page's icon set. */
+  icon: string
   folders: string[]
   groups: string[]
   autoRun: boolean
@@ -32,6 +36,8 @@ export type Agent = {
   model?: string
   dailyTokens: number
   enabled: boolean
+  /** The session of its direct chat with Dwi, once one was started. */
+  chatSessionId?: string
   createdAt: number
   /** Tokens its tasks used today. */
   usedToday: number
@@ -76,6 +82,9 @@ export type InboxMessage = {
   itemId?: string
 }
 
+/** A workspace as the grid lists it, with what needs Dwi and what runs right now. */
+export type WorkspaceCard = Workspace & { agents: number; needsYou: number; running: number; toSort: number }
+
 export type WorkspaceDetail = Workspace & { dir: string; guide: string; agents: Agent[]; items: Item[]; inbox: InboxMessage[] }
 
 export type QueueState = { concurrency: number; paused: boolean; running: number; waiting: number; queued: number }
@@ -102,8 +111,9 @@ export function useWorkspaceEvents() {
         if (e.type === 'workspace') {
           void queryClient.invalidateQueries({ queryKey: ['workspaces'] })
           void queryClient.invalidateQueries({ queryKey: ['workspace', e.workspaceId] })
-          // Task status moves the queue's counts.
+          // Task status moves the queue's counts, and a new agent chat or task run is a new session.
           void queryClient.invalidateQueries({ queryKey: ['queue'] })
+          void queryClient.invalidateQueries({ queryKey: ['sessions'] })
         }
         if (e.type === 'queue') void queryClient.invalidateQueries({ queryKey: ['queue'] })
         if (e.type === 'whatsapp') void queryClient.invalidateQueries({ queryKey: ['whatsapp'] })
@@ -112,7 +122,7 @@ export function useWorkspaceEvents() {
   )
 }
 
-export const useWorkspaces = () => useQuery({ queryKey: ['workspaces'], queryFn: () => api<Workspace[]>('/api/workspaces') })
+export const useWorkspaces = () => useQuery({ queryKey: ['workspaces'], queryFn: () => api<WorkspaceCard[]>('/api/workspaces') })
 
 export const useWorkspace = (id?: string) =>
   useQuery({ queryKey: ['workspace', id], queryFn: () => api<WorkspaceDetail>(`/api/workspaces/${id}`), enabled: !!id })

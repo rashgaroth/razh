@@ -27,10 +27,12 @@ export type Agent = {
   /** Input, output and cache-write tokens it may use per local day; cache reads are not counted. */
   dailyTokens: number
   enabled: boolean
+  /** The session where Dwi talks to this agent directly, once there is one. */
+  chatSessionId?: string
   createdAt: number
 }
 
-export type AgentInput = Omit<Agent, 'id' | 'workspaceId' | 'createdAt'>
+export type AgentInput = Omit<Agent, 'id' | 'workspaceId' | 'createdAt' | 'chatSessionId'>
 
 /** Starting points for new agents; the user edits them like any other. */
 export const PRESETS: Record<'marketing' | 'reviewer' | 'fullstack', Omit<AgentInput, 'folders' | 'enabled' | 'dailyTokens'>> = {
@@ -70,6 +72,7 @@ type Row = {
   model: string | null
   daily_tokens: number
   enabled: number
+  chat_session_id: string | null
   created_at: number
 }
 
@@ -84,6 +87,7 @@ const toAgent = (r: Row): Agent => ({
   model: r.model ?? undefined,
   dailyTokens: r.daily_tokens,
   enabled: !!r.enabled,
+  chatSessionId: r.chat_session_id ?? undefined,
   createdAt: r.created_at,
 })
 
@@ -132,6 +136,18 @@ export function createAgentStore(db: Database, onChange: (workspaceId: string) =
       db.query('DELETE FROM agents WHERE id = ?').run(id)
       onChange(a.workspaceId)
       return true
+    },
+    /** Remembers the session of the agent's direct chat. */
+    setChat(id: string, sessionId: string) {
+      const a = get(id)
+      if (!a) throw new Error('No agent with this id.')
+      db.query('UPDATE agents SET chat_session_id = ? WHERE id = ?').run(sessionId, id)
+      onChange(a.workspaceId)
+    },
+    /** The agent whose direct chat is this session. */
+    byChat: (sessionId: string) => {
+      const r = db.query<Row, [string]>('SELECT * FROM agents WHERE chat_session_id = ?').get(sessionId)
+      return r ? toAgent(r) : undefined
     },
     /** Keeps each agent's folders inside the workspace's after the workspace drops one. */
     trimFolders(workspaceId: string, folders: string[]) {

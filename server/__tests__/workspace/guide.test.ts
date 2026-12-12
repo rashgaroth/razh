@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { createGuideWriter, guidePrompt, unfence } from '../../workspace/guide'
+import { createGuideWriter, guidePrompt, summary, unfence } from '../../workspace/guide'
 import { fixture } from './fixture'
 
 test('unfence strips a fence around the whole reply only', () => {
@@ -27,4 +27,12 @@ test('the writer runs one workspace at a time and records failures', async () =>
   expect(calls).toEqual([workspaces.dir(ws.id), workspaces.dir(other.id)])
   expect(workspaces.readGuide(ws.id)).toBe(`# Guide\n${guidePrompt('Zeta', []).split('\n')[0]}\n`)
   expect(workspaces.get(other.id)).toMatchObject({ guideState: 'error', guideError: 'No access.' })
+})
+
+test('summary takes the first prose paragraph as plain text and cuts it at a word', () => {
+  expect(summary('# Zeta\n\nWorkspace for the **Zeta** [wedding](https://x) planner.\n\n## Projects')).toBe('Workspace for the Zeta wedding planner.')
+  expect(summary('# Only headings\n\n- a list\n\n| table |')).toBe('')
+  const long = summary(`# X\n\n${'word '.repeat(60)}`)
+  expect(long.length).toBeLessThanOrEqual(161)
+  expect(long.endsWith('word…')).toBe(true)
 })

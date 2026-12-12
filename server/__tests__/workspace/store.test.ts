@@ -78,3 +78,22 @@ test('inbox keeps allowed images only and hands out pending messages oldest firs
   inbox.settle(a.id, 'task', 'item-1')
   expect(inbox.get(a.id)).toMatchObject({ state: 'done', outcome: 'task', itemId: 'item-1' })
 })
+
+test('a workspace keeps its icon and description, and an older database gains the columns', async () => {
+  const { Database } = await import('bun:sqlite')
+  const { openWorkspaceDb } = await import('../../workspace/db')
+  const { mkdtempSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { tmpdir } = await import('node:os')
+  const path = join(mkdtempSync(join(tmpdir(), 'razh-db-')), 'old.db')
+  const old = new Database(path, { create: true })
+  old.exec("CREATE TABLE workspaces (id TEXT PRIMARY KEY, name TEXT NOT NULL, folders TEXT NOT NULL, groups_json TEXT NOT NULL DEFAULT '[]', auto_run INTEGER NOT NULL DEFAULT 0, guide_state TEXT NOT NULL DEFAULT 'none', guide_error TEXT, created_at INTEGER NOT NULL)")
+  old.exec("INSERT INTO workspaces (id, name, folders, created_at) VALUES ('w1', 'Old', '[]', 1)")
+  old.close()
+  const db = openWorkspaceDb(path)
+  expect(db.query('SELECT icon, description FROM workspaces').get()).toEqual({ icon: 'layers', description: '' })
+
+  const { workspaces, ws } = fixture()
+  expect(ws).toMatchObject({ icon: 'layers', description: '' })
+  expect(workspaces.update(ws.id, { icon: 'rocket', description: 'Wedding planner' })).toMatchObject({ icon: 'rocket', description: 'Wedding planner' })
+})

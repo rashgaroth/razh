@@ -67,6 +67,29 @@ async function askClaude(prompt: string, cwd: string, folders: string[]) {
   }
 }
 
+/** Longest card description taken from a CLAUDE.md. */
+const SUMMARY_MAX = 160
+
+/**
+ * The first prose paragraph of a CLAUDE.md as plain text, cut at a word near
+ * 160 characters: the card line for a workspace nobody described.
+ */
+export function summary(guide: string) {
+  const para = guide
+    .split(/\n\s*\n/)
+    .map((p) => p.trim())
+    .find((p) => p && !/^(?:#|[-*+] |\d+\. |\||```|>)/.test(p))
+  if (!para) return ''
+  const text = para
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/[*_`]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (text.length <= SUMMARY_MAX) return text
+  const cut = text.slice(0, SUMMARY_MAX)
+  return `${cut.slice(0, cut.lastIndexOf(' ') > 80 ? cut.lastIndexOf(' ') : SUMMARY_MAX).replace(/[,;:.]$/, '')}…`
+}
+
 /** A serial writer: `generate(id)` queues a workspace and resolves once its file is written or has failed. */
 export function createGuideWriter(store: WorkspaceStore, ask = askClaude) {
   let chain = Promise.resolve()
@@ -79,7 +102,9 @@ export function createGuideWriter(store: WorkspaceStore, ask = askClaude) {
         const now = store.get(id)
         if (!now) return
         try {
-          store.writeGuide(id, unfence(await ask(guidePrompt(now.name, now.folders), store.dir(id), now.folders)))
+          const guide = unfence(await ask(guidePrompt(now.name, now.folders), store.dir(id), now.folders))
+          store.writeGuide(id, guide)
+          if (!store.get(id)?.description) store.update(id, { description: summary(guide) })
         } catch (err) {
           store.setGuideState(id, 'error', err instanceof Error ? err.message : String(err))
         }

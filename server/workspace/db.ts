@@ -75,7 +75,16 @@ export function openWorkspaceDb(path = join(APP_DIR, 'workspace.db')) {
     );
     CREATE INDEX IF NOT EXISTS inbox_ws ON inbox (workspace_id, state, received_at);
   `)
+  // Columns added after the first release; CREATE TABLE IF NOT EXISTS leaves older files without them.
+  addColumn(db, 'workspaces', 'icon', "TEXT NOT NULL DEFAULT 'layers'")
+  addColumn(db, 'workspaces', 'description', "TEXT NOT NULL DEFAULT ''")
+  addColumn(db, 'agents', 'chat_session_id', 'TEXT')
   return db
+}
+
+function addColumn(db: Database, table: string, column: string, type: string) {
+  const has = db.query<{ name: string }, []>(`PRAGMA table_info(${table})`).all().some((c) => c.name === column)
+  if (!has) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`)
 }
 
 /** A JSON column as an array of strings; anything else reads as empty. */

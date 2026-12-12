@@ -14,12 +14,19 @@ import { strings } from './db'
 /** Folders one workspace may group. */
 export const MAX_FOLDERS = 3
 
+/** The card icon a workspace gets until one is picked. */
+export const DEFAULT_ICON = 'layers'
+
 /** Where the workspace CLAUDE.md stands: never made, being written, written, or failed. */
 export type GuideState = 'none' | 'generating' | 'ready' | 'error'
 
 export type Workspace = {
   id: string
   name: string
+  /** One line on what the workspace is for; written from its CLAUDE.md when left empty. */
+  description: string
+  /** Key of the icon on its card, from the page's icon set. */
+  icon: string
   folders: string[]
   /** WhatsApp group ids whose messages land in this workspace's inbox. */
   groups: string[]
@@ -31,11 +38,13 @@ export type Workspace = {
 }
 
 /** What a caller may set. */
-export type WorkspaceInput = Pick<Workspace, 'name' | 'folders' | 'groups' | 'autoRun'>
+export type WorkspaceInput = Pick<Workspace, 'name' | 'description' | 'icon' | 'folders' | 'groups' | 'autoRun'>
 
 type Row = {
   id: string
   name: string
+  description: string
+  icon: string
   folders: string
   groups_json: string
   auto_run: number
@@ -47,6 +56,8 @@ type Row = {
 const toWorkspace = (r: Row): Workspace => ({
   id: r.id,
   name: r.name,
+  description: r.description,
+  icon: r.icon,
   folders: strings(r.folders),
   groups: strings(r.groups_json),
   autoRun: !!r.auto_run,
@@ -71,11 +82,13 @@ export function createWorkspaceStore(db: Database, root = join(APP_DIR, 'workspa
     get,
     /** The workspace's own folder: agents' working directory, home of its CLAUDE.md. */
     dir,
-    create(input: WorkspaceInput) {
+    create(input: Omit<WorkspaceInput, 'description' | 'icon'> & Partial<Pick<WorkspaceInput, 'description' | 'icon'>>) {
       const id = crypto.randomUUID()
-      db.query('INSERT INTO workspaces (id, name, folders, groups_json, auto_run, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
+      db.query('INSERT INTO workspaces (id, name, description, icon, folders, groups_json, auto_run, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
         id,
         input.name,
+        input.description ?? '',
+        input.icon ?? DEFAULT_ICON,
         JSON.stringify(input.folders),
         JSON.stringify(input.groups),
         input.autoRun ? 1 : 0,
@@ -89,8 +102,10 @@ export function createWorkspaceStore(db: Database, root = join(APP_DIR, 'workspa
       const w = get(id)
       if (!w) throw new Error('No workspace with this id.')
       const next = { ...w, ...patch }
-      db.query('UPDATE workspaces SET name = ?, folders = ?, groups_json = ?, auto_run = ? WHERE id = ?').run(
+      db.query('UPDATE workspaces SET name = ?, description = ?, icon = ?, folders = ?, groups_json = ?, auto_run = ? WHERE id = ?').run(
         next.name,
+        next.description,
+        next.icon,
         JSON.stringify(next.folders),
         JSON.stringify(next.groups),
         next.autoRun ? 1 : 0,

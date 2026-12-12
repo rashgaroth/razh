@@ -73,7 +73,7 @@ function Guide({ workspace: w }: { workspace: WorkspaceDetail }) {
         </div>
       ) : w.guide ? (
         <div className="squircle max-h-[60vh] overflow-y-auto rounded-md bg-paper-2 px-3 py-2.5">
-          <Markdown text={w.guide} human className="text-xs leading-relaxed" />
+          <Markdown text={w.guide} human className="text-xs leading-relaxed [&_h1]:text-base [&_h2]:text-sm [&_h3]:text-xs" />
         </div>
       ) : (
         !generating && <p className="text-2xs text-ink-3">None yet. Agents start from it, so write it before giving them tasks.</p>

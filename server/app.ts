@@ -1,4 +1,5 @@
 import { createLimits } from './account/limits'
+import { createAgentSessions } from './agents/chat'
 import { createAgentQueue } from './agents/queue'
 import { createAgentStore } from './agents/store'
 import { createContextScanner } from './claude/context'
@@ -68,6 +69,7 @@ export const runner = createRunner(
   },
   undefined,
   (sessionId, cwd) => ({ scheduler: schedulerTools(schedules, scheduler, sessionId, cwd), todos: todoTools(todos, sessionId) }),
+  (sessionId) => agentSessions.runFor(sessionId),
 )
 
 /** Fires schedules into new sessions; `index.ts` starts its clock. */
@@ -113,6 +115,9 @@ export const agentQueue = createAgentQueue({
   },
   notify,
 })
+
+/** Agents' direct chats, and the agent behind any session it owns. */
+export const agentSessions = createAgentSessions({ workspaces, agents, items, send: runner.send })
 
 /** Test messages typed on the Inbox tab. */
 export const simulatedInbox = createSimulatedSource()

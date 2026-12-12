@@ -1,4 +1,4 @@
-import { agentQueue, agents, items, workspaces } from '../../app'
+import { agentQueue, agentSessions, agents, items, workspaces } from '../../app'
 import { MAX_CONCURRENCY } from '../../agents/queue'
 import { AGENT_TOOLS, DEFAULT_DAILY_TOKENS, PRESETS, type AgentInput } from '../../agents/store'
 import { broadcast } from '../../events'
@@ -9,6 +9,7 @@ import { MODEL_NAME, UUID } from '../validate'
 
 const MIN_TOKENS = 10_000
 const MAX_TOKENS = 200_000_000
+const MAX_CHAT = 20_000
 
 /** Why an agent patch cannot be saved for a workspace with `folders`, or null. */
 function agentError(folders: string[], p: Record<string, unknown>): string | null {
@@ -80,11 +81,24 @@ export const agentRoutes: Route = async (req, url) => {
     )
   }
 
-  const m = pathname.match(/^\/api\/agents\/([^/]+)$/)
+  const m = pathname.match(/^\/api\/agents\/([^/]+)(\/chat)?$/)
   if (!m || !UUID.test(m[1]!)) return undefined
   const agent = agents.get(m[1]!)
   if (!agent) return json({ error: 'No agent with this id.' }, 404)
   const ws = workspaces.get(agent.workspaceId)!
+
+  // Opens the agent's direct chat with a first message; later messages go through the session socket like any chat.
+  if (m[2]) {
+    if (method !== 'POST') return undefined
+    const raw = await body<{ text?: unknown }>(req)
+    const text = typeof raw?.text === 'string' ? raw.text.trim() : ''
+    if (!text || text.length > MAX_CHAT) return json({ error: `A message is 1 to ${MAX_CHAT.toLocaleString('en')} characters.` }, 400)
+    try {
+      return json({ sessionId: await agentSessions.start(agent.id, text) })
+    } catch (err) {
+      return json({ error: err instanceof Error ? err.message : 'Could not start the chat.' }, 409)
+    }
+  }
 
   if (method === 'PATCH') {
     const raw = await body(req)

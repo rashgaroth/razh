@@ -1,18 +1,23 @@
 import { agentQueue, agents, guides, inbox, items, pipeline, simulatedInbox, workspaces } from '../../app'
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES, MAX_TEXT } from '../../inbox/store'
-import { MAX_FOLDERS, type WorkspaceInput } from '../../workspace/store'
+import { DWI } from '../../workspace/items'
+import { MAX_FOLDERS, type Workspace, type WorkspaceInput } from '../../workspace/store'
 import { body, json, type Route } from '../respond'
 import { isDir, UUID } from '../validate'
 
 /** Workspaces: list, make, change and remove them, their CLAUDE.md, and their inbox. */
 
 const MAX_NAME = 80
+const MAX_DESCRIPTION = 240
 const MAX_GUIDE = 100_000
 
 /** Why a workspace patch cannot be saved, or null. Folders are absolute, existing, distinct, one to three. */
 export function workspaceError(p: Partial<Record<keyof WorkspaceInput, unknown>>): string | null {
-  const { name, folders, groups, autoRun } = p
+  const { name, description, icon, folders, groups, autoRun } = p
   if (name !== undefined && (typeof name !== 'string' || !name.trim() || name.length > MAX_NAME)) return `A name is 1 to ${MAX_NAME} characters.`
+  if (description !== undefined && (typeof description !== 'string' || description.length > MAX_DESCRIPTION))
+    return `A description is at most ${MAX_DESCRIPTION} characters.`
+  if (icon !== undefined && (typeof icon !== 'string' || !/^[a-z][a-z-]{0,31}$/.test(icon))) return 'Invalid icon.'
   if (folders !== undefined) {
     if (!Array.isArray(folders) || !folders.length || folders.length > MAX_FOLDERS) return `A workspace has 1 to ${MAX_FOLDERS} folders.`
     if (folders.some((f) => typeof f !== 'string' || !f.startsWith('/') || !isDir(f))) return 'Every folder must be an existing absolute path.'
@@ -26,9 +31,22 @@ export function workspaceError(p: Partial<Record<keyof WorkspaceInput, unknown>>
 
 const pick = (raw: Record<string, unknown>) => {
   const out: Partial<WorkspaceInput> = {}
-  for (const k of ['name', 'folders', 'groups', 'autoRun'] as const) if (k in raw) (out as Record<string, unknown>)[k] = raw[k]
+  for (const k of ['name', 'description', 'icon', 'folders', 'groups', 'autoRun'] as const) if (k in raw) (out as Record<string, unknown>)[k] = raw[k]
   if (typeof out.name === 'string') out.name = out.name.trim()
+  if (typeof out.description === 'string') out.description = out.description.trim().replace(/\s+/g, ' ')
   return out
+}
+
+/** A workspace as its card shows it: what it is, plus what needs Dwi and what runs right now. */
+function card(ws: Workspace) {
+  const all = items.list(ws.id)
+  return {
+    ...ws,
+    agents: agents.list(ws.id).length,
+    needsYou: all.filter((t) => t.kind === 'task' && (t.status === 'waiting' || t.status === 'review' || (t.assignee === DWI && t.status === 'open'))).length,
+    running: all.filter((t) => t.status === 'running' || t.status === 'waiting').length,
+    toSort: inbox.list(ws.id).filter((m) => m.state === 'pending' || m.state === 'error').length,
+  }
 }
 
 /** Everything the workspace page shows, in one response. */
@@ -74,7 +92,7 @@ export const workspaceRoutes: Route = async (req, url) => {
   }
 
   if (!pathname.startsWith('/api/workspaces')) return undefined
-  if (method === 'GET' && pathname === '/api/workspaces') return json(workspaces.list())
+  if (method === 'GET' && pathname === '/api/workspaces') return json(workspaces.list().map(card))
 
   if (method === 'POST' && pathname === '/api/workspaces') {
     const raw = await body(req)
@@ -83,7 +101,7 @@ export const workspaceRoutes: Route = async (req, url) => {
     if (input.name === undefined || input.folders === undefined) return json({ error: 'A workspace needs a name and folders.' }, 400)
     const error = workspaceError(input)
     if (error) return json({ error }, 400)
-    const ws = workspaces.create({ groups: [], autoRun: false, ...(input as Pick<WorkspaceInput, 'name' | 'folders'>) })
+    const ws = workspaces.create({ groups: [], autoRun: false, ...(input as Pick<WorkspaceInput, 'name' | 'folders'> & Partial<WorkspaceInput>) })
     void guides.generate(ws.id)
     return json(workspaces.get(ws.id))
   }
