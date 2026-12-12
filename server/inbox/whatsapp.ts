@@ -98,9 +98,10 @@ export function createWhatsApp({ listening, onChange, authDir = join(APP_DIR, 'w
     if (sock) return
     set({ state: 'connecting' })
     const baileys = await import('baileys')
-    const { default: makeWASocket, useMultiFileAuthState, makeCacheableSignalKeyStore, DisconnectReason } = baileys
+    // Renamed: it is not a React hook, whatever its name says to the linter.
+    const { default: makeWASocket, useMultiFileAuthState: loadAuth, makeCacheableSignalKeyStore, DisconnectReason } = baileys
     mkdirSync(authDir, { recursive: true, mode: 0o700 })
-    const { state, saveCreds } = await useMultiFileAuthState(authDir)
+    const { state, saveCreds } = await loadAuth(authDir)
     const s = makeWASocket({
       auth: { creds: state.creds, keys: makeCacheableSignalKeyStore(state.keys, logger) },
       logger,
