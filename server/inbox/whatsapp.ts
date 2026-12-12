@@ -105,10 +105,10 @@ export function createWhatsApp({ listening, onChange, authDir = join(APP_DIR, 'w
     const s = makeWASocket({
       auth: { creds: state.creds, keys: makeCacheableSignalKeyStore(state.keys, logger) },
       logger,
-      // Less work and less to keep: no history sync, no "online" presence on Dwi's phone.
+      // Less work and less to keep: no full history, no "online" presence on Dwi's phone. The initial sync stays on:
+      // Baileys needs it for its LID mappings and warns that a session without them turns unstable.
       markOnlineOnConnect: false,
       syncFullHistory: false,
-      shouldSyncHistoryMessage: () => false,
     })
     sock = s
     s.ev.on('creds.update', saveCreds)
@@ -120,7 +120,10 @@ export function createWhatsApp({ listening, onChange, authDir = join(APP_DIR, 'w
         void groups().catch(() => {})
       }
       if (connection !== 'close') return
-      sock = undefined
+      // A socket replaced by a reconnect may still report its own close.
+      if (sock === s) sock = undefined
+      // Closed on purpose (Disconnect, Log out, server stop): nothing to report or retry.
+      if (!wanted) return set({ state: 'off' })
       const code = (lastDisconnect?.error as { output?: { statusCode?: number } } | undefined)?.output?.statusCode
       if (code === DisconnectReason.loggedOut) {
         rmSync(authDir, { recursive: true, force: true })
@@ -131,7 +134,6 @@ export function createWhatsApp({ listening, onChange, authDir = join(APP_DIR, 'w
         wanted = false
         return set({ state: 'off', error: 'Another WhatsApp Web session took over.' })
       }
-      if (!wanted) return set({ state: 'off' })
       // 515 right after pairing is expected; anything else backs off so a server error is not a reconnect loop.
       const delay = code === DisconnectReason.restartRequired ? 0 : backoff
       backoff = Math.min(backoff * 2, MAX_BACKOFF_MS)
