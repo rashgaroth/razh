@@ -59,3 +59,12 @@ test('an agent turned off, or over its budget, cannot continue any of its sessio
   f.agents.update(agent.id, { enabled: false, dailyTokens: 1000 })
   expect(() => sessions.runFor('old-chat')).toThrow('turned off')
 })
+
+test("/clear in the agent's current chat makes the new session its chat", async () => {
+  const f = fixture()
+  const agent = f.agents.create(f.ws.id, { ...agentInput([]), tools: ['Read'] })
+  const sessions = createAgentSessions({ ...f, send: async () => {} })
+  const chat = await sessions.start(agent.id, 'hi')
+  sessions.observe(chat, { type: 'moved', sessionId: chat, to: 'after-clear' })
+  expect(f.agents.get(agent.id)?.chatSessionId).toBe('after-clear')
+})

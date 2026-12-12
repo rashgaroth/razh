@@ -65,7 +65,7 @@ const SENDS = /\b(?:curl|wget|http|xh|nc|ncat|socat)\b/
 
 /** Commands that change files. Each needs the agent's own folders; an agent without folders asks. */
 const WRITES =
-  /(?:^|[;&|(]\s*)(?:rm|rmdir|mv|cp|mkdir|touch|chmod|chown|ln|truncate|dd|install|patch|tee|unlink|shred)\b|\b(?:rimraf|trash|del-cli)\b|\bfind\b[^;&|\n]*\s-(?:delete|exec|execdir|ok|okdir|fprint\w*)\b|\b(?:sed|g?awk)\s+(?:-\w+\s+)*-i|\bperl\s+-\w*i|>|\bgit\b[^;&|\n]*\b(?:checkout|switch|reset|commit|merge|rebase|stash|clean|restore|apply|am|cherry-pick|revert|worktree|pull|rm|mv|add|init|clone|gc|prune|filter-branch|filter-repo|update-ref|config|submodule)\b|\b(?:npm|bun|pnpm|yarn)\s+(?:install|i|add|remove|rm|uninstall|update|upgrade|link|ci)\b/
+  /(?:^|[;&|(]\s*)(?:rm|rmdir|mv|cp|mkdir|touch|chmod|chown|ln|truncate|dd|install|patch|tee|unlink|shred|wget|unzip|tar\s+-?\w*x\w*)\b|\b(?:rimraf|trash|del-cli)\b|\bcurl\b[^;&|\n]*\s(?:-\w*[oO]\b|--output\b|--remote-name)|\bfind\b[^;&|\n]*\s-(?:delete|exec|execdir|ok|okdir|fprint\w*)\b|\b(?:sed|g?awk)\s+(?:-\w+\s+)*-i|\bperl\s+-\w*i|>|\bgit\b[^;&|\n]*\b(?:checkout|switch|reset|commit|merge|rebase|stash|clean|restore|apply|am|cherry-pick|revert|worktree|pull|rm|mv|add|init|clone|gc|prune|filter-branch|filter-repo|update-ref|config|submodule|remote\s+(?:add|remove|rm|rename|set-url)|branch\s+(?:-\w*[dDfmMcC]|--(?:delete|force|move|copy))|tag\s+(?!-l\b|--list\b)(?=\w)|fetch\b[^;&|\n]*--prune|archive\b[^;&|\n]*\s(?:-o|--output))\b|\b(?:npm|bun|pnpm|yarn)\s+(?:install|i|add|remove|rm|uninstall|update|upgrade|link|ci)\b/
 
 /** A `cd` that goes home or back, naming no folder the judgement can check. */
 const BLIND_CD = /(?:^|[;&|(]\s*)(?:cd|pushd|popd)(?:\s+-)?\s*(?:$|[;&|)])/
@@ -93,6 +93,9 @@ export function within(path: string, root: string) {
 
 /** Paths a command may name besides the agent's folders. */
 const SCRATCH = [tmpdir(), '/tmp', '/private/tmp', '/dev/null', '/dev/stdout', '/dev/stderr']
+
+/** Quoted text a command only records (commit messages, pull request titles and bodies): a path in it is not touched. */
+const MESSAGE_ARGS = /(?:\s-[mtb]|\s--(?:message|title|body|notes|subject))(?:=|\s+)(?:'[^']*'|"(?:\\.|[^"\\])*")/g
 
 /** The first path in `cmd` outside `roots`: absolute, home-relative or climbing out with `..`. */
 function strayPath(cmd: string, roots: string[]) {
@@ -154,23 +157,24 @@ export function judge(tool: string, input: Record<string, unknown>, reach: Reach
     if (subs.length && SENDS.test(cmd)) return { behavior: 'ask', reason: 'Sending command output to another host needs your approval.' }
     if (/\bsudo\b/.test(cmd)) return { behavior: 'deny', message: 'Agents do not run sudo.' }
     for (const [re, reason] of GATED) if (re.test(cmd)) return { behavior: 'ask', reason }
-    if (pushNeedsDwi(cmd)) return { behavior: 'ask', reason: 'Pushing anything but an agent/ branch needs your approval.' }
+    if (pushNeedsDwi(cmd.replace(HARMLESS_REDIRECT, ''))) return { behavior: 'ask', reason: 'Pushing anything but an agent/ branch needs your approval.' }
     // A substitution's output in the command's place ("$(echo git) push") reads as a quoted word there.
     if (HIDDEN.some((re) => re.test(cmd.replace(SUBSTITUTION, "''"))))
       return { behavior: 'ask', reason: 'This command runs another command that cannot be checked first.' }
-    // Paths are read from the raw text: quoting one ("~/.ssh/id_rsa") must not hide it.
-    const stray = strayPath(raw, reach.readable)
+    // Paths are read from the raw text, so quoting one ("~/.ssh/id_rsa") does not hide it; only messages are left out.
+    const paths = raw.replace(MESSAGE_ARGS, " ''")
+    const stray = strayPath(paths, reach.readable)
     if (stray) return { behavior: 'ask', reason: `This command reaches outside the workspace folders (${stray}).` }
     if (BLIND_CD.test(cmd)) return { behavior: 'ask', reason: 'This command changes to a folder it does not name.' }
     if (SENDS.test(cmd) && URL_WITH_QUERY.test(raw)) return { behavior: 'ask', reason: 'Sending a request with data in its address needs your approval.' }
     if (WRITES.test(cmd.replace(HARMLESS_REDIRECT, ''))) {
-      if (AGENT_CONFIG.test(raw)) return { behavior: 'ask', reason: 'Changing Claude settings or a CLAUDE.md needs your approval.' }
+      if (AGENT_CONFIG.test(paths)) return { behavior: 'ask', reason: 'Changing Claude settings or a CLAUDE.md needs your approval.' }
       if (!reach.writable.length) return { behavior: 'ask', reason: 'This agent may not change files, and this command does.' }
-      const outside = strayPath(raw, reach.writable)
+      const outside = strayPath(paths, reach.writable)
       if (outside) return { behavior: 'ask', reason: `This command changes files outside this agent's folders (${outside}).` }
       // The shell keeps its folder between commands, so a change must say where it happens: every path it names was
       // checked above, and a command naming none could be running anywhere.
-      if (!/(?:^|[\s=:'"(<>])\/(?!\/)/.test(raw.replace(HARMLESS_REDIRECT, '')))
+      if (!/(?:^|[\s=:'"(<>])\/(?!\/)/.test(paths.replace(HARMLESS_REDIRECT, '')))
         return { behavior: 'ask', reason: "This command changes files without naming the folder; start it with cd into one of the agent's folders." }
     }
     return { behavior: 'allow' }

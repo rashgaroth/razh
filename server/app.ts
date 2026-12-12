@@ -60,6 +60,15 @@ export const terminals = createTerminals(publishTerm)
 /** Each chat's to-do note; a change tells open tabs which session's note to refetch. */
 export const todos = createTodoStore(undefined, (sessionId) => broadcast({ type: 'todos', sessionId }))
 
+// Where each session went after /clear: a run's in-process tools keep the id it started with.
+// ponytail: never pruned; one short entry per /clear for the life of the process.
+const moves = new Map<string, string>()
+const movedTo = (sessionId: string): string => {
+  let id = sessionId
+  for (let hops = 0; moves.has(id) && hops < 100; hops++) id = moves.get(id)!
+  return id
+}
+
 // Every Claude run here reports to the scheduler and the agent queue too (each follows the runs it started), and gets the @Scheduler and @Todos tools.
 export const runner = createRunner(
   (sessionId, event) => {
@@ -67,9 +76,10 @@ export const runner = createRunner(
     scheduler.observe(sessionId, event)
     agentQueue.observe(sessionId, event)
     agentSessions.observe(sessionId, event)
+    if (event.type === 'moved') moves.set(sessionId, event.to)
   },
   undefined,
-  (sessionId, cwd) => ({ scheduler: schedulerTools(schedules, scheduler, sessionId, cwd), todos: todoTools(todos, sessionId) }),
+  (sessionId, cwd) => ({ scheduler: schedulerTools(schedules, scheduler, sessionId, cwd), todos: todoTools(todos, () => movedTo(sessionId)) }),
   (sessionId) => agentSessions.runFor(sessionId),
 )
 

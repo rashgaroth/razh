@@ -117,7 +117,8 @@ export function createPipeline({ workspaces, agents, items, inbox, sources, enqu
       inbox.setState(left, 'error')
     } catch (err) {
       console.error('Inbox triage failed:', err)
-      inbox.setState(ids, 'error')
+      // Messages already settled made their task or note; marking them failed would let Retry make it again.
+      inbox.setState(ids.filter((id) => inbox.get(id)?.state === 'processing'), 'error')
     }
   }
 

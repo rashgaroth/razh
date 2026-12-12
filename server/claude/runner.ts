@@ -573,7 +573,8 @@ export function createRunner(
         ...newSession,
         permissionMode: mode ?? newSession.permissionMode,
         scheduled: pick.scheduled,
-        agent: pick.agent,
+        // Reset starts the same id afresh from the browser, which never names an agent; the session stays the agent's.
+        agent: pick.agent ?? agentFor(sessionId),
       })
     const info = await getSessionInfo(sessionId)
     if (!info?.cwd) throw new Error('Session not found.')
@@ -602,7 +603,10 @@ export function createRunner(
   }
 
   async function send(sessionId: string, text: string, opts: SendOptions = {}) {
+    const fresh = !runs.has(sessionId)
     const run = await ensureRun(sessionId, opts.newSession, opts)
+    // A live agent run takes another turn only while the agent may: turned on and within today's budget (agentFor throws).
+    if (!fresh && run.agent) agentFor(sessionId)
     await applyPick(run, opts)
     if (opts.permissionMode) await applyMode(sessionId, run, opts.permissionMode)
     setStatus(sessionId, run, 'running')

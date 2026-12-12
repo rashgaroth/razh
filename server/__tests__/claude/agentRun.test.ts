@@ -66,3 +66,13 @@ test('an agent run never takes a mode that skips its policy', async () => {
   })
   expect(options.permissionMode).toBe('default')
 })
+
+test("a session an agent owns that the browser starts afresh (Reset) still runs as the agent's", async () => {
+  const reach = { tools: ['Read'], writable: [], readable: ['/ws'] }
+  const run = { tools: ['Read'], dirs: [], append: 'You are Dev.', maxTurns: 5, judge: (t: string, i: Record<string, unknown>) => judge(t, i, reach) }
+  const runner = createRunner(() => {}, join(mkdtempSync(join(tmpdir(), 'razh-agent-')), 'modes.json'), undefined, (id) =>
+    id === '44444444-4444-4444-8444-444444444444' ? run : undefined,
+  )
+  await runner.send('44444444-4444-4444-8444-444444444444', 'Again', { newSession: { cwd: '/ws', permissionMode: 'bypassPermissions' } })
+  expect(options).toMatchObject({ tools: ['Read', 'TodoWrite'], permissionMode: 'default', allowDangerouslySkipPermissions: false })
+})

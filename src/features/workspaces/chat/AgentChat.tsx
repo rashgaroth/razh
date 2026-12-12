@@ -14,8 +14,13 @@ import type { SessionRow } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { send, useCall, type Agent, type WorkspaceDetail } from '../model'
 
-/** A session's chat. The hooks live here so they only run for a session that is open. */
-function SessionChat({ row, onOpenSession }: { row: SessionRow; onOpenSession: (id: string) => void }) {
+/**
+ * A session's chat. The hooks live here so they only run for a session that is
+ * open. It gets no `onOpenSession`, so the composer offers no Clear: a session
+ * it opened would be a plain chat, not the agent's. New chat in the agent list
+ * starts a fresh one; `/clear` typed here stays the agent's.
+ */
+function SessionChat({ row }: { row: SessionRow }) {
   const timeline = useSessionTimeline(row)
   const busy = timeline.live.status === 'running' || timeline.live.status === 'waiting'
   const window = useSessionContext(row, busy).data?.window
@@ -23,7 +28,6 @@ function SessionChat({ row, onOpenSession }: { row: SessionRow; onOpenSession: (
     <SessionView
       session={row}
       timeline={timeline}
-      onOpenSession={onOpenSession}
       meter={window && <ContextRing window={window} provider={row.provider} />}
       contextWindow={window}
     />
@@ -117,7 +121,7 @@ function FirstMessage({ agent, onStarted, onConfigure }: { agent: Agent; onStart
  * or one of its task runs), or the first message of a new direct chat. On a
  * narrow pane it carries its own way back to the agent list.
  */
-export function AgentChat({ ws, agent, sessionId, fresh, onBack, onOpenSession, onStarted, onConfigure }: {
+export function AgentChat({ ws, agent, sessionId, fresh, onBack, onStarted, onConfigure }: {
   ws: WorkspaceDetail
   agent: Agent
   /** The session to show; none means the agent's direct chat. */
@@ -125,7 +129,6 @@ export function AgentChat({ ws, agent, sessionId, fresh, onBack, onOpenSession, 
   /** Show a new direct chat even when the agent has one. */
   fresh: boolean
   onBack: () => void
-  onOpenSession: (id: string) => void
   /** The direct chat began in this new session. */
   onStarted: (sessionId: string) => void
   onConfigure: () => void
@@ -144,7 +147,7 @@ export function AgentChat({ ws, agent, sessionId, fresh, onBack, onOpenSession, 
       </button>
       <div className="min-h-0 flex-1">
         {id ? (
-          <SessionChat key={id} row={sessionRow(id, sessions.data, ws, agent)} onOpenSession={onOpenSession} />
+          <SessionChat key={id} row={sessionRow(id, sessions.data, ws, agent)} />
         ) : (
           <FirstMessage key={agent.id} agent={agent} onStarted={onStarted} onConfigure={onConfigure} />
         )}

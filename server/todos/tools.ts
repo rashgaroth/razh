@@ -21,7 +21,7 @@ const INSTRUCTIONS = [
 ].join(' ')
 
 /** Builds the to-do MCP server for one run, which writes to that chat's note. */
-export function todoTools(store: TodoStore, sessionId: string): McpSdkServerConfigWithInstance {
+export function todoTools(store: TodoStore, session: () => string): McpSdkServerConfigWithInstance {
   return createSdkMcpServer({
     name: 'todos',
     instructions: INSTRUCTIONS,
@@ -32,15 +32,15 @@ export function todoTools(store: TodoStore, sessionId: string): McpSdkServerConf
         'Adds things the user has to do themselves to the to-do note beside this chat. Repeats of an open item are skipped.',
         { items: z.array(z.string()).min(1).max(10).describe('One short imperative line per action.') },
         async ({ items }) => {
-          const added = store.add(sessionId, items)
+          const added = store.add(session(), items)
           return added.length ? reply({ added: added.map(describe) }) : failure('Nothing added: every item was blank or already on the note.')
         },
       ),
-      tool('list_todos', "Lists the items on this chat's to-do note, open and done.", {}, async () => reply(store.list(sessionId).map(describe)), {
+      tool('list_todos', "Lists the items on this chat's to-do note, open and done.", {}, async () => reply(store.list(session()).map(describe)), {
         annotations: { readOnlyHint: true },
       }),
       tool('complete_todo', 'Ticks an item off the note once the user did it or you confirmed it.', { id: z.string() }, async ({ id }) =>
-        store.setDone(sessionId, id, true) ? reply('Ticked off.') : failure('No item with this id. Call list_todos for the ids.'),
+        store.setDone(session(), id, true) ? reply('Ticked off.') : failure('No item with this id. Call list_todos for the ids.'),
       ),
     ],
   })

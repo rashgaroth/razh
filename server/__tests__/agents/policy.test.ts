@@ -138,3 +138,22 @@ test('reading Claude settings or a CLAUDE.md goes ahead', () => {
   expect(bash('cd /work/web && echo x >> CLAUDE.md')).toBe('ask')
   expect(bash('npx rimraf /work/app/src')).toBe('ask')
 })
+
+test('redirections after a push and paths in a message do not ask; more ways to change files do', () => {
+  const readOnly: Reach = { ...reach, writable: [] }
+  expect(bash('git push -u origin agent/fullstack/abcd1234 2>&1')).toBe('allow')
+  expect(bash('git push -u origin agent/fullstack/abcd1234 2>/dev/null')).toBe('allow')
+  expect(bash('cd /ws/worktrees/x && git commit -m "Fix /api/users pagination"')).toBe('allow')
+  expect(bash('gh pr create --title "Fix /login" --body "Touches /api/auth"')).toBe('allow')
+  expect(bash('git commit -m "Fix /api/users"')).toBe('ask')
+  for (const cmd of [
+    'git -C /work/web branch -f main HEAD~5',
+    'git -C /work/web tag v1',
+    'cd /work/web && wget https://example.com/f.zip',
+    'cd /work/web && unzip f.zip',
+    'cd /work/web && tar -xzf f.tgz',
+    'cd /work/web && curl -o f.zip https://example.com/f.zip',
+  ])
+    expect([cmd, judge('Bash', { command: cmd }, readOnly).behavior]).toEqual([cmd, 'ask'])
+  for (const cmd of ['git -C /work/web branch', 'git -C /work/web branch -a', 'git -C /work/web tag -l']) expect([cmd, judge('Bash', { command: cmd }, readOnly).behavior]).toEqual([cmd, 'allow'])
+})

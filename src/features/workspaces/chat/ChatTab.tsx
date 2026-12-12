@@ -63,7 +63,6 @@ export function ChatTab({ ws, pick, onPick, onConfigure }: { ws: WorkspaceDetail
           sessionId={pick.sessionId}
           fresh={!!pick.fresh}
           onBack={() => onPick({ ...pick, agentId: agent.id, open: false })}
-          onOpenSession={(sessionId) => onPick({ agentId: agent.id, sessionId, open: true })}
           onStarted={(sessionId) => onPick({ agentId: agent.id, sessionId, open: true })}
           onConfigure={onConfigure}
         />

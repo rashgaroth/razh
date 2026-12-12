@@ -40,7 +40,10 @@ export function createAgentSessions({ workspaces, agents, send }: {
     observe(sessionId: string, event: ServerEvent) {
       if (event.type !== 'moved') return
       const owner = agents.owner(sessionId)
-      if (owner) agents.own(event.to, owner.agentId, owner.kind)
+      if (!owner) return
+      agents.own(event.to, owner.agentId, owner.kind)
+      // The agent's current chat continues under the new id, so the Chat tab opens on it.
+      if (owner.kind === 'chat' && agents.get(owner.agentId)?.chatSessionId === sessionId) agents.setChat(owner.agentId, event.to)
     },
     /** Opens the agent's direct chat with its first message; returns the new session id. */
     async start(agentId: string, text: string) {
