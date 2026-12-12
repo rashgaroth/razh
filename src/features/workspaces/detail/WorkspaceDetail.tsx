@@ -19,7 +19,14 @@ export type Tab = 'chat' | 'tasks' | 'notes' | 'inbox' | 'agents' | 'setup'
  * Escape puts the saved value back. A textarea sized to its content, so a long
  * description wraps on a narrow pane instead of being cut.
  */
-function InlineField({ value, onSave, label, placeholder, maxLength, className }: {
+function InlineField({
+  value,
+  onSave,
+  label,
+  placeholder,
+  maxLength,
+  className,
+}: {
   value: string
   onSave: (next: string) => void
   label: string
@@ -44,7 +51,10 @@ function InlineField({ value, onSave, label, placeholder, maxLength, className }
       aria-label={label}
       placeholder={placeholder}
       maxLength={maxLength}
-      className={cn('field-sizing-content -mx-1.5 block w-[calc(100%+0.75rem)] resize-none rounded-md bg-transparent px-1.5 outline-none placeholder:text-ink-3 hover:bg-paper-2 focus:bg-paper-2', className)}
+      className={cn(
+        'field-sizing-content -mx-1.5 block w-[calc(100%+0.75rem)] resize-none rounded-md bg-transparent px-1.5 outline-none placeholder:text-ink-3 hover:bg-paper-2 focus:bg-paper-2',
+        className,
+      )}
     />
   )
 }
@@ -54,7 +64,15 @@ function InlineField({ value, onSave, label, placeholder, maxLength, className }
  * place), then the tabs. Chat fills the space below; the other tabs read as a
  * centered column.
  */
-export function WorkspaceDetail({ workspace: w, tab, onTab, pick, onPick, onBack, onRemoved }: {
+export function WorkspaceDetail({
+  workspace: w,
+  tab,
+  onTab,
+  pick,
+  onPick,
+  onBack,
+  onRemoved,
+}: {
   workspace: Detail
   tab: Tab
   onTab: (tab: Tab) => void
@@ -68,6 +86,8 @@ export function WorkspaceDetail({ workspace: w, tab, onTab, pick, onPick, onBack
   const toSort = w.inbox.filter((m) => m.state === 'pending' || m.state === 'error').length
   const running = w.items.filter((i) => i.status === 'running').length
   const waiting = w.items.filter((i) => i.status === 'waiting').length
+  // A chat open on a narrow pane needs the height: the header keeps only the way back and the name.
+  const compact = tab === 'chat' && pick.open ? '@max-2xl:hidden' : undefined
   const openChat = (sessionId: string) => {
     const task = w.items.find((i) => i.sessionId === sessionId)
     onPick({ agentId: task?.assignee ?? undefined, sessionId, open: true })
@@ -77,31 +97,45 @@ export function WorkspaceDetail({ workspace: w, tab, onTab, pick, onPick, onBack
   return (
     <div className="flex h-full min-h-0 flex-col">
       <header className="space-y-3 border-b border-hairline px-6 pt-4 pb-3 @max-md:px-4">
-        <button type="button" onClick={onBack} className="pressable -ml-1 inline-flex items-center gap-1.5 rounded-md px-1 py-0.5 text-xs text-ink-3 hover:text-ink">
+        <button
+          type="button"
+          onClick={onBack}
+          className="pressable -ml-1 inline-flex items-center gap-1.5 rounded-md px-1 py-0.5 text-xs text-ink-3 hover:text-ink"
+        >
           <IconBack className="size-3.5" />
           Workspaces
         </button>
         <div className="flex items-start gap-3">
-          <IconPicker value={w.icon} onChange={(icon) => patch.mutate({ icon })} size="lg" />
+          <div className={compact}>
+            <IconPicker value={w.icon} onChange={(icon) => patch.mutate({ icon })} size="lg" />
+          </div>
           <div className="min-w-0 flex-1">
-            <InlineField value={w.name} label="Workspace name" maxLength={80} onSave={(name) => name && patch.mutate({ name })} className="min-h-7 text-lg leading-7 font-semibold" />
             <InlineField
-              value={w.description}
-              label="Description"
-              placeholder={w.guideState === 'generating' ? 'Reading the folders…' : 'Add a description'}
-              maxLength={240}
-              onSave={(description) => patch.mutate({ description })}
-              className="min-h-6 py-0.5 text-xs leading-5 text-ink-2"
+              value={w.name}
+              label="Workspace name"
+              maxLength={80}
+              onSave={(name) => name && patch.mutate({ name })}
+              className="min-h-7 text-lg leading-7 font-semibold"
             />
-            <p className="mt-0.5 flex flex-wrap gap-x-3 text-2xs text-ink-3">
-              <span className="font-mono">{w.folders.map((f) => projectName(f)).join(' + ')}</span>
-              {w.guideState === 'generating' && <span>Writing CLAUDE.md…</span>}
-              {w.guideState === 'error' && (
-                <button type="button" onClick={() => onTab('setup')} className="text-error underline underline-offset-2">
-                  CLAUDE.md failed
-                </button>
-              )}
-            </p>
+            <div className={compact}>
+              <InlineField
+                value={w.description}
+                label="Description"
+                placeholder={w.guideState === 'generating' ? 'Reading the folders…' : 'Add a description'}
+                maxLength={240}
+                onSave={(description) => patch.mutate({ description })}
+                className="min-h-6 py-0.5 text-xs leading-5 text-ink-2"
+              />
+              <p className="mt-0.5 flex flex-wrap gap-x-3 text-2xs text-ink-3">
+                <span className="font-mono">{w.folders.map((f) => projectName(f)).join(' + ')}</span>
+                {w.guideState === 'generating' && <span>Writing CLAUDE.md…</span>}
+                {w.guideState === 'error' && (
+                  <button type="button" onClick={() => onTab('setup')} className="text-error underline underline-offset-2">
+                    CLAUDE.md failed
+                  </button>
+                )}
+              </p>
+            </div>
           </div>
         </div>
         {patch.isError && <p className="text-2xs text-error">{apiError(patch.error)}</p>}
@@ -112,12 +146,33 @@ export function WorkspaceDetail({ workspace: w, tab, onTab, pick, onPick, onBack
             value={tab}
             onChange={onTab}
             options={[
-              { value: 'chat', label: 'Chat', badge: waiting || undefined, badgeLabel: 'waiting on you', dot: !waiting && running ? 'running' : undefined },
-              { value: 'tasks', label: 'Tasks', badge: needsYou, badgeLabel: 'need you' },
+              {
+                value: 'chat',
+                label: 'Chat',
+                badge: waiting || undefined,
+                badgeLabel: 'waiting on you',
+                dot: !waiting && running ? 'running' : undefined,
+              },
+              {
+                value: 'tasks',
+                label: 'Tasks',
+                badge: needsYou,
+                badgeLabel: 'need you',
+              },
               { value: 'notes', label: 'Notes' },
-              { value: 'inbox', label: 'Inbox', badge: toSort, badgeLabel: 'to sort' },
+              {
+                value: 'inbox',
+                label: 'Inbox',
+                badge: toSort,
+                badgeLabel: 'to sort',
+              },
               { value: 'agents', label: 'Agents' },
-              { value: 'setup', label: 'Setup', dot: w.guideState === 'error' ? 'error' : undefined, badgeLabel: w.guideState === 'error' ? 'CLAUDE.md failed' : undefined },
+              {
+                value: 'setup',
+                label: 'Setup',
+                dot: w.guideState === 'error' ? 'error' : undefined,
+                badgeLabel: w.guideState === 'error' ? 'CLAUDE.md failed' : undefined,
+              },
             ]}
           />
         </div>
@@ -130,7 +185,15 @@ export function WorkspaceDetail({ workspace: w, tab, onTab, pick, onPick, onBack
           <div className="h-full overflow-y-auto">
             <div className="mx-auto max-w-[80ch] px-6 py-5 @max-md:px-4">
               {(tab === 'tasks' || tab === 'notes') && (
-                <ItemList key={tab} workspaceId={w.id} kind={tab === 'tasks' ? 'task' : 'note'} items={w.items} agents={w.agents} openChat={pick.sessionId} onOpenChat={openChat} />
+                <ItemList
+                  key={tab}
+                  workspaceId={w.id}
+                  kind={tab === 'tasks' ? 'task' : 'note'}
+                  items={w.items}
+                  agents={w.agents}
+                  openChat={pick.sessionId}
+                  onOpenChat={openChat}
+                />
               )}
               {tab === 'agents' && <AgentList workspaceId={w.id} agents={w.agents} folders={w.folders} items={w.items} />}
               {tab === 'inbox' && <InboxPanel workspace={w} />}

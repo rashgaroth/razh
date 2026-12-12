@@ -130,7 +130,7 @@ export const workspaceRoutes: Route = async (req, url) => {
       return json(detail(id))
     }
     if (method === 'DELETE') {
-      for (const t of items.list(id)) agentQueue.cancel(t.id)
+      agentQueue.dropWorkspace(id)
       inbox.purge(id)
       return json({ ok: workspaces.remove(id) })
     }

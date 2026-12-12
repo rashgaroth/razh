@@ -153,8 +153,6 @@ export function createItemStore(db: Database, onChange: (workspaceId: string) =>
       return r ? toItem(r) : undefined
     },
     /** Tokens an agent's tasks used since `since` (ms), for its daily budget. */
-    tokensSince: (agentId: string, since: number) =>
-      db.query<{ n: number | null }, [string, number]>('SELECT SUM(tokens) AS n FROM items WHERE assignee = ? AND finished_at >= ?').get(agentId, since)?.n ?? 0,
     create(workspaceId: string, input: ItemInput) {
       const id = crypto.randomUUID()
       const now = Date.now()

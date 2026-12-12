@@ -115,9 +115,12 @@ export function createWorkspaceStore(db: Database, root = join(APP_DIR, 'workspa
       return get(id)!
     },
     remove(id: string) {
+      const folders = get(id)?.folders ?? []
       const gone = db.query('DELETE FROM workspaces WHERE id = ?').run(id).changes > 0
       if (gone) {
         rmSync(dir(id), { recursive: true, force: true })
+        // The agents' worktrees lived in the folder just removed; each repository forgets them.
+        for (const f of folders) Bun.spawnSync(['git', '-C', f, 'worktree', 'prune'], { stdout: 'ignore', stderr: 'ignore' })
         onChange(id)
       }
       return gone

@@ -161,6 +161,8 @@ type Run = {
   effort: Effort | ''
   pending: Map<string, Pending>
   idleTimer?: ReturnType<typeof setTimeout>
+  /** Runs for a workspace agent: its policy must see every tool call, whatever mode is picked. */
+  agent: boolean
   /** The claude.ai link while Remote Control is on. */
   remote?: string
   /** When a compaction started, while one runs. */
@@ -186,6 +188,13 @@ const VIEWER_HINT = [
 // instructions into the transcript (10-20k tokens each time), so the window matches the 1-hour prompt cache instead
 // of closing sooner. ponytail: one fixed window; make it a setting if memory from idle processes matters.
 const IDLE_MS = 60 * 60_000
+
+/**
+ * The mode an agent's run may take. Every other mode lets some tool calls skip
+ * `canUseTool` (Bypass all of them, Accept edits any edit in its folders), and
+ * with it the agent policy.
+ */
+const agentMode = (mode: PermissionMode): PermissionMode => (mode === 'plan' ? 'plan' : 'default')
 
 const PERMISSION_MODES: readonly string[] = ['default', 'acceptEdits', 'plan', 'bypassPermissions', 'dontAsk', 'auto']
 
@@ -413,11 +422,11 @@ export function createRunner(
   }) {
     const input = pushQueue<SDKUserMessage>()
     const pending = new Map<string, Pending>()
-    const { sessionId } = opts
+    const { sessionId, agent } = opts
+    if (agent) opts = { ...opts, permissionMode: agentMode(opts.permissionMode) }
     noteMode(sessionId, modes.get(sessionId), opts.permissionMode)
-    // Launched with the flag when Bypass is the mode now or the one plan mode returns to.
-    const canBypass = opts.permissionMode === 'bypassPermissions' || afterPlan.get(sessionId) === 'bypassPermissions'
-    const { agent } = opts
+    // Launched with the flag when Bypass is the mode now or the one plan mode returns to; never for an agent.
+    const canBypass = !agent && (opts.permissionMode === 'bypassPermissions' || afterPlan.get(sessionId) === 'bypassPermissions')
     const mcpServers = !opts.scheduled && !agent && tools ? tools(sessionId, opts.cwd) : undefined
 
     const q = query({
@@ -430,7 +439,7 @@ export function createRunner(
         allowDangerouslySkipPermissions: canBypass,
         systemPrompt: { type: 'preset', preset: 'claude_code', append: agent ? `${VIEWER_HINT}\n\n${agent.append}` : VIEWER_HINT },
         includePartialMessages: true,
-        ...(mcpServers && { mcpServers, allowedTools: ['mcp__scheduler__list_schedules'] }),
+        ...(mcpServers && { mcpServers, allowedTools: ['mcp__scheduler__list_schedules', 'mcp__todos__add_todos', 'mcp__todos__list_todos', 'mcp__todos__complete_todo'] }),
         // User settings are left out so their allow rules cannot wave a merge or a deploy past the agent policy, and
         // no MCP server or claude.ai connector is loaded: the policy would deny them anyway, after they cost context.
         ...(agent && {
@@ -493,6 +502,7 @@ export function createRunner(
       status: 'running',
       mode: opts.permissionMode,
       canBypass,
+      agent: !!agent,
       model: opts.model ?? 'default',
       effort: opts.effort ?? '',
       pending,
@@ -580,7 +590,8 @@ export function createRunner(
     }
   }
 
-  async function applyMode(sessionId: string, run: Run, mode: PermissionMode) {
+  async function applyMode(sessionId: string, run: Run, picked: PermissionMode) {
+    const mode = run.agent ? agentMode(picked) : picked
     if (run.mode === mode) return
     await run.q.setPermissionMode(mode)
     noteMode(sessionId, run.mode, mode)
@@ -603,7 +614,7 @@ export function createRunner(
     const run = runs.get(sessionId)
     const current = run?.mode ?? modes.get(sessionId) ?? 'default'
     // The CLI takes Bypass only when launched with it: a run without the flag ends, and the next message resumes in the right mode.
-    const restart = mode === 'bypassPermissions' && run && !run.canBypass
+    const restart = mode === 'bypassPermissions' && run && !run.canBypass && !run.agent
     if (restart && (run.status === 'running' || run.status === 'waiting')) throw new Error('Bypass can be turned on once this turn ends.')
 
     if (opts.afterPlan) {

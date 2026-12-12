@@ -79,6 +79,18 @@ export function openWorkspaceDb(path = join(APP_DIR, 'workspace.db')) {
   addColumn(db, 'workspaces', 'icon', "TEXT NOT NULL DEFAULT 'layers'")
   addColumn(db, 'workspaces', 'description', "TEXT NOT NULL DEFAULT ''")
   addColumn(db, 'agents', 'chat_session_id', 'TEXT')
+  // Tokens each agent spent, one row per finished turn: a task run again or deleted keeps what it already cost.
+  const ledgerIsNew = !db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'agent_usage'").get()
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS agent_usage (
+      agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+      at INTEGER NOT NULL,
+      tokens INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS agent_usage_by_agent ON agent_usage (agent_id, at);
+  `)
+  if (ledgerIsNew)
+    db.exec('INSERT INTO agent_usage (agent_id, at, tokens) SELECT assignee, finished_at, tokens FROM items WHERE tokens > 0 AND finished_at IS NOT NULL AND assignee IN (SELECT id FROM agents)')
   return db
 }
 

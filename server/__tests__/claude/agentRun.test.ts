@@ -49,3 +49,13 @@ test('an agent run gets only its tools and folders, and its policy decides befor
   expect(card.approval).toMatchObject({ description: 'Merging a pull request needs your approval.', canAlways: false })
   expect(events.some((e) => e.type === 'status' && (e as { status?: string }).status === 'waiting')).toBe(true)
 })
+
+test('an agent run never takes a mode that skips its policy', async () => {
+  const runner = createRunner(() => {}, join(mkdtempSync(join(tmpdir(), 'razh-agent-')), 'modes.json'))
+  const reach = { tools: ['Read'], writable: [], readable: ['/ws'] }
+  await runner.send('22222222-2222-4222-8222-222222222222', 'Hi', {
+    newSession: { cwd: '/ws', permissionMode: 'bypassPermissions' },
+    agent: { tools: ['Read'], dirs: [], append: '', maxTurns: 5, judge: (t, i) => judge(t, i, reach) },
+  })
+  expect(options).toMatchObject({ permissionMode: 'default', allowDangerouslySkipPermissions: false })
+})

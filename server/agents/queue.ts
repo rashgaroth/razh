@@ -44,7 +44,7 @@ export function createAgentQueue({ workspaces, agents, items, settings, send, st
   const paused = () => settings.get('queue.paused', false)
 
   /** Tokens left today for `agent`. */
-  const tokensLeft = (agent: Agent) => agent.dailyTokens - items.tokensSince(agent.id, startOfDay(now()))
+  const tokensLeft = (agent: Agent) => agent.dailyTokens - agents.spentSince(agent.id, startOfDay(now()))
 
   function finish(task: Item, patch: Partial<Item>) {
     items.update(task.id, { finishedAt: now(), ...patch })
@@ -103,6 +103,12 @@ export function createAgentQueue({ workspaces, agents, items, settings, send, st
       pump()
       return items.get(taskId)!
     },
+    /** Stops everything a workspace has going, before it is deleted. Its queued tasks leave the line first, so a run stopped here cannot start one of them. */
+    dropWorkspace(workspaceId: string) {
+      const own = items.list(workspaceId).filter((t) => t.kind === 'task')
+      for (const t of own) if (t.status === 'queued') items.update(t.id, { status: 'open' })
+      for (const t of own) if (t.status === 'running' || t.status === 'waiting') finish(t, { status: 'cancelled', error: 'The workspace was deleted.' })
+    },
     /** Takes a task out of line, or stops its run. */
     cancel(taskId: string) {
       const task = items.get(taskId)
@@ -140,6 +146,11 @@ export function createAgentQueue({ workspaces, agents, items, settings, send, st
     observe(sessionId: string, event: ServerEvent) {
       if (event.type !== 'turn-end' && event.type !== 'status') return
       const task = items.bySession(sessionId)
+      // Every turn an agent takes counts against its budget: task runs, replies Dwi types into them, and its direct chat.
+      if (event.type === 'turn-end' && event.tokens) {
+        const owner = task?.assignee ?? agents.byChat(sessionId)?.id
+        if (owner) agents.spend(owner, event.tokens, now())
+      }
       if (!task || (task.status !== 'running' && task.status !== 'waiting')) return
       const agent = task.assignee ? agents.get(task.assignee) : undefined
       const who = agent?.name ?? 'Agent'
@@ -154,6 +165,9 @@ export function createAgentQueue({ workspaces, agents, items, settings, send, st
         })
       }
       if (event.status === 'error') return finish(task, { status: 'failed', error: event.error ?? 'The run stopped.' })
+      // A turn that ends normally reports turn-end first and the task has left `running` by now; an idle run here
+      // stopped without a result (its process exited), and would hold a slot forever.
+      if (event.status === 'idle') return finish(task, { status: 'failed', error: 'The run stopped before it finished.' })
       if (event.status === 'waiting' && task.status === 'running') {
         items.update(task.id, { status: 'waiting' })
         notify(who, `Needs your approval: ${task.title}`)

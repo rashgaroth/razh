@@ -384,10 +384,12 @@ export function SessionView({
   const blank = history.isSuccess && listed.length === 0 && !live.draft && !busy && !failure
 
   return (
-    <div className="relative flex h-full flex-col">
+    // A size container: on a narrow pane (a phone, or the chat beside a workspace's agents) the header drops the
+    // status label and the readouts, which the status dot and the composer already carry.
+    <div className="@container/chat relative flex h-full flex-col">
       <header
         className={cn(
-          'group/header flex h-16 shrink-0 items-center gap-3 border-b px-6 transition-[background-color,border-color] duration-200',
+          'group/header flex h-16 shrink-0 items-center gap-3 border-b px-6 transition-[background-color,border-color] duration-200 @max-md/chat:gap-2 @max-md/chat:px-4',
           tag ? `${tag.wash} ${tag.edge}` : 'border-hairline',
         )}
       >
@@ -420,7 +422,7 @@ export function SessionView({
               exit={{ opacity: 0, transform: 'scale(0.9)' }}
               transition={{ duration: 0.18, ease }}
               className={cn(
-                'rounded-full px-2 py-0.5 text-2xs font-medium',
+                'rounded-full px-2 py-0.5 text-2xs font-medium @max-md/chat:hidden',
                 live.status === 'waiting' && 'bg-waiting/15 text-ink',
                 live.status === 'error' && 'bg-error/15 text-ink',
                 (live.status === 'running' || liveElsewhere) && 'bg-paper-2 text-ink-2',
@@ -433,7 +435,7 @@ export function SessionView({
         {/* Readouts share one capsule, split by a hairline; it hides while neither has data. */}
         <div
           className={cn(
-            'flex h-7 shrink-0 items-center rounded-full bg-paper-2 p-0.5 empty:hidden',
+            'flex h-7 shrink-0 items-center rounded-full bg-paper-2 p-0.5 empty:hidden @max-sm/chat:hidden',
             "[&>*+*]:relative [&>*+*]:ml-px [&>*+*]:before:absolute [&>*+*]:before:inset-y-1.5 [&>*+*]:before:-left-px [&>*+*]:before:w-px [&>*+*]:before:bg-hairline [&>*+*]:before:content-['']",
           )}
         >

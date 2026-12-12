@@ -110,3 +110,41 @@ test('tasks left running by a previous process are marked failed on start', () =
   createAgentQueue({ ...f, send: async () => {}, stop: () => {}, notify: () => {} })
   expect(f.items.get(t.id)).toMatchObject({ status: 'failed', error: 'RAZH stopped before this task finished.' })
 })
+
+test('a run that goes idle without a result fails and frees its slot', async () => {
+  const { queue, sent, items, task } = setup()
+  const a = task('A')
+  queue.enqueue(a.id)
+  await Bun.sleep(0)
+  queue.observe(sent[0]!.id, { type: 'status', sessionId: sent[0]!.id, status: 'idle' })
+  expect(items.get(a.id)).toMatchObject({ status: 'failed', error: 'The run stopped before it finished.' })
+  expect(queue.state().running).toBe(0)
+})
+
+test('tokens stay booked when a task runs again, and the direct chat counts too', async () => {
+  const { queue, sent, agents, agent, task } = setup()
+  const a = task('A')
+  queue.enqueue(a.id)
+  await Bun.sleep(0)
+  queue.observe(sent[0]!.id, { type: 'turn-end', sessionId: sent[0]!.id, isError: false, tokens: 400 })
+  queue.enqueue(a.id)
+  await Bun.sleep(0)
+  expect(queue.usedToday(agents.get(agent.id)!)).toBe(400)
+  agents.setChat(agent.id, 'chat-1')
+  queue.observe('chat-1', { type: 'turn-end', sessionId: 'chat-1', isError: false, tokens: 100 })
+  expect(queue.usedToday(agents.get(agent.id)!)).toBe(500)
+})
+
+test('dropping a workspace stops its runs without starting its queued tasks', async () => {
+  const { queue, sent, items, task, settings, ws } = setup()
+  settings.set('queue.concurrency', 1)
+  const [a, b] = [task('A'), task('B')]
+  queue.enqueue(a.id)
+  queue.enqueue(b.id)
+  await Bun.sleep(0)
+  queue.dropWorkspace(ws.id)
+  await Bun.sleep(0)
+  expect(sent).toHaveLength(1)
+  expect(items.get(a.id)!.status).toBe('cancelled')
+  expect(items.get(b.id)!.status).toBe('open')
+})

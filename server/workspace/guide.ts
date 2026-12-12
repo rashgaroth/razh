@@ -92,6 +92,8 @@ export function summary(guide: string) {
 
 /** A serial writer: `generate(id)` queues a workspace and resolves once its file is written or has failed. */
 export function createGuideWriter(store: WorkspaceStore, ask = askClaude) {
+  // A guide that was being written when RAZH last stopped never will be.
+  for (const ws of store.list()) if (ws.guideState === 'generating') store.setGuideState(ws.id, 'error', 'RAZH stopped before CLAUDE.md was written. Write it again.')
   let chain = Promise.resolve()
   return {
     generate(id: string) {

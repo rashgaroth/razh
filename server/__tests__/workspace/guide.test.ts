@@ -36,3 +36,10 @@ test('summary takes the first prose paragraph as plain text and cuts it at a wor
   expect(long.length).toBeLessThanOrEqual(161)
   expect(long.endsWith('word…')).toBe(true)
 })
+
+test('a guide left generating by a stopped RAZH is marked failed on start', () => {
+  const { workspaces, ws } = fixture()
+  workspaces.setGuideState(ws.id, 'generating')
+  createGuideWriter(workspaces, async () => '')
+  expect(workspaces.get(ws.id)).toMatchObject({ guideState: 'error' })
+})

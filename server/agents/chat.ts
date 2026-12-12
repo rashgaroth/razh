@@ -33,6 +33,8 @@ export function createAgentSessions({ workspaces, agents, items, send }: {
       const ws = agent && workspaces.get(agent.workspaceId)
       if (!agent || !ws) throw new Error('No agent with this id.')
       if (!agent.enabled) throw new Error('This agent is turned off.')
+      if (agents.spentSince(agent.id, new Date().setHours(0, 0, 0, 0)) >= agent.dailyTokens)
+        throw new Error(`${agent.name} used its tokens for today. Raise its daily budget to keep talking.`)
       const sessionId = crypto.randomUUID()
       const dir = workspaces.dir(ws.id)
       await send(sessionId, text, {

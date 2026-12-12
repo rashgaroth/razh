@@ -149,6 +149,13 @@ export function createAgentStore(db: Database, onChange: (workspaceId: string) =
       const r = db.query<Row, [string]>('SELECT * FROM agents WHERE chat_session_id = ?').get(sessionId)
       return r ? toAgent(r) : undefined
     },
+    /** Books tokens an agent spent on one turn, of a task run or of its direct chat. */
+    spend(id: string, tokens: number, at = Date.now()) {
+      if (tokens > 0 && get(id)) db.query('INSERT INTO agent_usage (agent_id, at, tokens) VALUES (?, ?, ?)').run(id, at, Math.round(tokens))
+    },
+    /** Tokens an agent spent since `since` (ms). */
+    spentSince: (id: string, since: number) =>
+      db.query<{ n: number | null }, [string, number]>('SELECT SUM(tokens) AS n FROM agent_usage WHERE agent_id = ? AND at >= ?').get(id, since)?.n ?? 0,
     /** Keeps each agent's folders inside the workspace's after the workspace drops one. */
     trimFolders(workspaceId: string, folders: string[]) {
       for (const a of db.query<Row, [string]>('SELECT * FROM agents WHERE workspace_id = ?').all(workspaceId).map(toAgent)) {

@@ -33,8 +33,13 @@ test('items count duplicate reports, and agents leave their items when removed',
   expect(items.liveTasks(ws.id).map((t) => t.id)).toEqual([task.id])
   expect(items.addReport(task.id, ['m1', 'm2'], 'Also on Android')).toMatchObject({ reports: 3, sources: ['m1', 'm2'], body: 'Broken on iOS\n\nAlso reported: Also on Android' })
 
-  items.update(task.id, { tokens: 500, finishedAt: Date.now(), status: 'review' })
-  expect(items.tokensSince(agent.id, 0)).toBe(500)
+  items.update(task.id, { status: 'review' })
+  // Spent tokens stay booked to the agent after the task that spent them is gone.
+  const spent = items.create(ws.id, { kind: 'task', title: 'Spent', body: '', assignee: agent.id })
+  agents.spend(agent.id, 500)
+  items.remove(spent.id)
+  expect(agents.spentSince(agent.id, 0)).toBe(500)
+  expect(agents.spentSince(agent.id, Date.now() + 1)).toBe(0)
 
   agents.trimFolders(ws.id, [web])
   expect(agents.get(agent.id)!.folders).toEqual([web])

@@ -18,7 +18,7 @@ export type ChatPick = {
 }
 
 /** The agent the Chat tab opens on when none was picked: one waiting on Dwi, else the first. */
-export function defaultAgent(ws: WorkspaceDetail) {
+function defaultAgent(ws: WorkspaceDetail) {
   const waiting = ws.items.find((t) => t.status === 'waiting' && ws.agents.some((a) => a.id === t.assignee))
   return waiting?.assignee ?? ws.agents[0]?.id
 }

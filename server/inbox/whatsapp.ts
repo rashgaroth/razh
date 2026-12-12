@@ -92,7 +92,11 @@ export function createWhatsApp({ listening, onChange, authDir = join(APP_DIR, 'w
     })
   }
 
-  async function connect() {
+  // Two clicks (or a click and a reconnect timer) would otherwise each open a socket on one auth folder.
+  let opening: Promise<void> | undefined
+  const connect = () => (opening ??= open().finally(() => (opening = undefined)))
+
+  async function open() {
     wanted = true
     clearTimeout(retry)
     if (sock) return
