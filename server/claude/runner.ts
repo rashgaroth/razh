@@ -161,8 +161,8 @@ type Run = {
   effort: Effort | ''
   pending: Map<string, Pending>
   idleTimer?: ReturnType<typeof setTimeout>
-  /** Runs for a workspace agent: its policy must see every tool call, whatever mode is picked. */
-  agent: boolean
+  /** Set for a workspace agent's run: its policy must see every tool call, whatever mode is picked. Refreshed on every send, so a change to the agent's tools or folders holds from its next turn. */
+  agent?: AgentRun
   /** The claude.ai link while Remote Control is on. */
   remote?: string
   /** When a compaction started, while one runs. */
@@ -455,8 +455,8 @@ export function createRunner(
         canUseTool: (toolName, toolInput, { signal, suggestions, title, description: asked }) => {
           const ask = toolName === 'AskUserQuestion'
           let description = asked
-          if (agent) {
-            const verdict = agent.judge(toolName, toolInput)
+          if (run.agent) {
+            const verdict = run.agent.judge(toolName, toolInput)
             if (verdict.behavior === 'allow') return Promise.resolve({ behavior: 'allow', updatedInput: toolInput })
             if (verdict.behavior === 'deny') return Promise.resolve({ behavior: 'deny', message: verdict.message })
             description = verdict.reason
@@ -465,7 +465,7 @@ export function createRunner(
           // edits (plan mode changes nothing), the plan approval and questions, which still come to the user.
           // An agent's "ask" always reaches Dwi.
           if (
-            !agent &&
+            !run.agent &&
             run.mode === 'plan' &&
             afterPlan.get(run.sessionId) === 'bypassPermissions' &&
             !ask &&
@@ -505,7 +505,7 @@ export function createRunner(
       status: 'running',
       mode: opts.permissionMode,
       canBypass,
-      agent: !!agent,
+      agent,
       model: opts.model ?? 'default',
       effort: opts.effort ?? '',
       pending,
@@ -606,7 +606,7 @@ export function createRunner(
     const fresh = !runs.has(sessionId)
     const run = await ensureRun(sessionId, opts.newSession, opts)
     // A live agent run takes another turn only while the agent may: turned on and within today's budget (agentFor throws).
-    if (!fresh && run.agent) agentFor(sessionId)
+    if (!fresh && run.agent) run.agent = agentFor(sessionId) ?? run.agent
     await applyPick(run, opts)
     if (opts.permissionMode) await applyMode(sessionId, run, opts.permissionMode)
     setStatus(sessionId, run, 'running')

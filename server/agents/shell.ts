@@ -55,8 +55,21 @@ const CHANGERS = new Set('mkdir touch rm rmdir mv cp ln chmod tee unzip'.split('
 /** Tools run from a package (`npx tsc`) or directly that check code; `--write`/`--fix` make them change files. */
 const CHECKERS = new Set('tsc eslint prettier oxlint biome vitest jest knip'.split(' '))
 
-/** Package-manager subcommands that change the project's dependencies. */
+/** Package-manager subcommands that change the project's dependencies; naming a package to add runs registry code, so that asks. */
 const INSTALLS = new Set('install i add ci remove rm uninstall update upgrade link'.split(' '))
+const REMOVES = new Set(['remove', 'rm', 'uninstall'])
+
+/** Package-manager subcommands that run the project's own scripts and tests, or only read. Anything else (create, init, publish, -e) asks. */
+const PM_RUNS = new Set('run run-script test t build outdated ls list why info view'.split(' '))
+
+/** Package-manager options that run code given on the command line or loaded first. */
+const PM_CODE = /^(?:-e|--eval|-p|--print|-r|--require|--preload)(?:=|$)/
+
+/** Script names that release or deploy. */
+const SHIPS = /deploy|release|publish|prod/i
+
+/** Request headers curl may send on its own: content negotiation, never credentials or free text. */
+const CURL_HEADERS = /^(?:accept|accept-language|content-type|cache-control):\s*[\w*/.,;=+ -]{0,64}$/i
 
 /** Variables that change which program runs or what it loads: setting one can run any code. */
 const SENSITIVE_VAR =
@@ -68,7 +81,7 @@ const SED_RISKS = /(?:^|[;{}\n\d$/])\s*[wWrRe](?:\s|$)|\/[gpiI\d]*[we](?:\s|;|$)
 /** curl switches that take no value, and options whose value follows. */
 const CURL_SWITCHES =
   /^(?:-[sSLIifvkO]+|--(?:silent|show-error|location|head|include|fail|fail-with-body|verbose|insecure|compressed|remote-name|create-dirs|globoff|no-progress-meter))$/
-const CURL_VALUED = /^(?:-[sSLIifvk]*[mAHowXe]|--(?:max-time|connect-timeout|retry|user-agent|header|output|write-out|request|referer))$/
+const CURL_VALUED = /^(?:-[sSLIifvk]*[mHowX]|--(?:max-time|connect-timeout|retry|header|output|write-out|request))$/
 
 /** Options naming where a build or check writes its output. */
 const OUT_FLAG = /^--out(?:put)?(?:-?(?:dir|file))?$/i
@@ -220,17 +233,22 @@ function judgeSimple(c: Simple, ctx: Context): Verdict {
     const tool = args.find((a) => !a.startsWith('-'))
     return tool && CHECKERS.has(tool) ? checker(args) : ask(`Running ${tool ?? 'a package'} from the registry needs your approval.`)
   }
-  const sub = args.find((a) => !a.startsWith('-'))
+  const at = args.findIndex((a) => !a.startsWith('-'))
+  const sub = args[at]
+  const [target] = args.slice(at + 1).filter((a) => !a.startsWith('-'))
   if (!sub) return args.every((a) => a === '--version' || a === '-v') ? allow : ask(`${name} with these options needs your approval.`)
+  if (args.slice(0, at).some((a) => !['--bun', '--silent', '-s', '--quiet', '-q'].includes(a)) || args.some((a) => PM_CODE.test(a)))
+    return ask(`${name} with these options needs your approval.`)
   if (args.some((a) => /^(?:-g|--global|--prefix|--cwd|--dir|-C|--filter|-w|--workspace)(?:=|$)/.test(a)))
     return ask(`${name} working outside this folder needs your approval.`)
-  if (INSTALLS.has(sub)) return here()
+  if (INSTALLS.has(sub)) return target && !REMOVES.has(sub) ? ask(`Adding ${target} needs your approval.`) : here()
   if (sub === 'x' || sub === 'exec' || sub === 'dlx') {
-    const tool = args.slice(args.indexOf(sub) + 1).find((a) => !a.startsWith('-'))
-    return tool && CHECKERS.has(tool) ? checker(args) : ask(`Running ${tool ?? 'a package'} from the registry needs your approval.`)
+    return target && CHECKERS.has(target) ? checker(args) : ask(`Running ${target ?? 'a package'} from the registry needs your approval.`)
   }
+  if (!PM_RUNS.has(sub)) return ask(`${name} ${sub} needs your approval.`)
+  if ((sub === 'run' || sub === 'run-script') && target && SHIPS.test(target)) return ask(`The ${target} script needs your approval.`)
   // A file run directly is code the judgement cannot see; a package script (bun test, npm run build) is the project's own.
-  if (/[/.]/.test(sub)) return ask('Running a file needs your approval.')
+  if (target && /^(?:run|run-script)$/.test(sub) && /[/.]/.test(target)) return ask('Running a file needs your approval.')
   return read()
 }
 
@@ -265,6 +283,8 @@ function judgeCurl(args: string[], ctx: Context): Verdict {
     }
     if (!CURL_VALUED.test(flag)) return ask(`curl ${flag} needs your approval.`)
     const value = inline ?? args[++i] ?? ''
+    if ((flag === '--request' || /^-\w*X$/.test(flag)) && !/^(?:GET|HEAD)$/i.test(value)) return ask('Sending data out needs your approval.')
+    if ((flag === '--header' || /^-\w*H$/.test(flag)) && !CURL_HEADERS.test(value)) return ask('Sending a header that could carry data needs your approval.')
     const output = flag === '--output' || (!flag.startsWith('--') && flag.endsWith('o'))
     const verdict = output
       ? checkPath(value, ctx.reach, ctx.cwd, true)

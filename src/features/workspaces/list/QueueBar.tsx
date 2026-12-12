@@ -30,7 +30,7 @@ export function QueueBar({ className }: { className?: string }) {
         <span className="font-medium text-ink-2">{q.paused ? 'Queue paused' : live ? `${live} of ${q.concurrency} running` : `Agents idle, ${q.concurrency} at once`}</span>
         <span className="ml-auto text-ink-3 tabular">
           {q.queued > 0 && `${q.queued} queued`}
-          {q.waiting > 0 && `${q.queued ? ' · ' : ''}${q.waiting} need you`}
+          {q.waiting > 0 && `${q.queued ? ' · ' : ''}${q.waiting} awaiting approval`}
         </span>
       </div>
       <div className="flex items-center gap-2">

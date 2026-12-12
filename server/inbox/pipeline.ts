@@ -102,12 +102,18 @@ export function createPipeline({ workspaces, agents, items, inbox, sources, enqu
             { type: 'image' as const, source: { type: 'base64' as const, media_type, data: data.toString('base64') } },
           ]
         })
-      const msg: SDKUserMessage = {
-        type: 'user',
-        message: { role: 'user', content: [{ type: 'text', text: triagePrompt(ws.name, entries, team, open) }, ...images] },
-        parent_tool_use_id: null,
+      const prompt = triagePrompt(ws.name, entries, team, open)
+      const msg = (content: SDKUserMessage['message']['content']): SDKUserMessage => ({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null })
+      let reply: string
+      try {
+        reply = await classify(msg([{ type: 'text', text: prompt }, ...images]))
+      } catch (err) {
+        // One image the API refuses (too large, too many pixels) would fail this batch on every retry; sort it from the text.
+        if (!images.length) throw err
+        console.error('Inbox triage failed with images, retrying without them:', err)
+        reply = await classify(msg([{ type: 'text', text: `${prompt}\n\nThe images could not be sent; judge each message from its text.` }]))
       }
-      const left = applyTriage(parseTriage(await classify(msg)), entries, team, open, {
+      const left = applyTriage(parseTriage(reply), entries, team, open, {
         workspaceId,
         items,
         inbox,

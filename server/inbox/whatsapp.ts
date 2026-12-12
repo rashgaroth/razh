@@ -37,9 +37,8 @@ const logger = {
 
 const MAX_BACKOFF_MS = 60_000
 
-/** The text of a message: plain, extended (replies, links) or an image caption. */
-export function textOf(m: WAMessage) {
-  const c = m.message
+/** The text of a message's content (unwrapped first): plain, extended (replies, links) or an image caption. */
+export function textOf(c: WAMessage['message'] | undefined) {
   return (c?.conversation ?? c?.extendedTextMessage?.text ?? c?.imageMessage?.caption ?? '').trim()
 }
 
@@ -67,9 +66,11 @@ export function createWhatsApp({ listening, onChange, authDir = join(APP_DIR, 'w
   async function handle(m: WAMessage) {
     const chatId = m.key.remoteJid
     if (!chatId?.endsWith('@g.us') || !listening(chatId) || !m.message || !deliver) return
-    const { downloadMediaMessage } = await import('baileys')
+    const { downloadMediaMessage, normalizeMessageContent } = await import('baileys')
+    // Disappearing, view-once, edited and captioned-document messages wrap their content; unwrap it first.
+    const content = normalizeMessageContent(m.message)
     const images: Incoming['images'] = []
-    const img = m.message.imageMessage
+    const img = content?.imageMessage
     const mediaType = img?.mimetype?.split(';')[0]
     if (img && mediaType && IMAGE_TYPES.includes(mediaType as never) && Number(img.fileLength ?? 0) <= MAX_IMAGE_BYTES) {
       try {
@@ -79,7 +80,7 @@ export function createWhatsApp({ listening, onChange, authDir = join(APP_DIR, 'w
         console.error('[whatsapp] image download failed:', err)
       }
     }
-    const text = textOf(m)
+    const text = textOf(content)
     if (!text && !images.length) return
     deliver({
       source: 'whatsapp',

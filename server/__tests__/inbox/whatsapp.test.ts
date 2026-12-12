@@ -1,11 +1,15 @@
 import { expect, test } from 'bun:test'
-import type { WAMessage } from 'baileys'
+import { normalizeMessageContent } from 'baileys'
 import { textOf } from '../../inbox/whatsapp'
 
 test('textOf reads plain, extended and caption text', () => {
-  const m = (message: WAMessage['message']) => ({ key: {}, message }) as WAMessage
-  expect(textOf(m({ conversation: ' hi ' }))).toBe('hi')
-  expect(textOf(m({ extendedTextMessage: { text: 'reply' } }))).toBe('reply')
-  expect(textOf(m({ imageMessage: { caption: 'look' } }))).toBe('look')
-  expect(textOf(m({}))).toBe('')
+  expect(textOf({ conversation: ' hi ' })).toBe('hi')
+  expect(textOf({ extendedTextMessage: { text: 'reply' } })).toBe('reply')
+  expect(textOf({ imageMessage: { caption: 'look' } })).toBe('look')
+  expect(textOf({})).toBe('')
+})
+
+test('a disappearing or view-once message reads once unwrapped', () => {
+  expect(textOf(normalizeMessageContent({ ephemeralMessage: { message: { conversation: 'checkout broken' } } }))).toBe('checkout broken')
+  expect(textOf(normalizeMessageContent({ viewOnceMessageV2: { message: { imageMessage: { caption: 'see this' } } } }))).toBe('see this')
 })

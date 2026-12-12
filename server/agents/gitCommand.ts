@@ -54,6 +54,8 @@ function named(args: string[], reach: Reach, cwd: string | undefined, change: bo
 
 /** A `git push` goes ahead on its own only to a configured remote, and only when every ref it names is an `agent/` branch. */
 function pushNeedsDwi(args: string[]) {
+  // Only flags that change nothing about what is pushed; quoting one (`'--force'`) does not hide it from this.
+  if (args.some((a) => a.startsWith('-') && !['-u', '--set-upstream', '-q', '--quiet', '-v', '--verbose', '--no-verify', '--porcelain'].includes(a))) return true
   const [remote, ...refs] = args.filter((a) => !a.startsWith('-'))
   // `git push` with no refspec pushes whatever is checked out, which may be main; an address is not a remote Dwi set up.
   return !remote || !/^[\w.-]+$/.test(remote) || !refs.length || refs.some((r) => !/^(?:HEAD:)?(?:refs\/heads\/)?agent\/[\w./-]+$/.test(r))
@@ -108,5 +110,11 @@ export function judgeGh(args: string[], reach: Reach, cwd: string | undefined): 
     .join(' ')
   if (sub === 'pr checkout' || sub === 'repo clone' || sub === 'repo sync') return checkPath('.', reach, cwd, true) ?? named(args, reach, cwd, false) ?? allow
   if (!GH_READS.test(sub) && !GH_READS.test(args[0] ?? '')) return ask(`gh ${sub} needs your approval.`)
+  if (args[0] === 'api') {
+    // Reading is a GET with no fields; any field, input file or other method changes GitHub.
+    const method = args.findIndex((a) => /^(?:-X|--method)(?:=|$)/.test(a))
+    const verb = method < 0 ? 'GET' : args[method]!.includes('=') ? argValue(args[method]!) : args[method + 1]
+    if (!/^GET$/i.test(verb ?? '') || args.some((a) => /^(?:-[fF]|--(?:field|raw-field|input))/.test(a))) return ask('Changing GitHub through its API needs your approval.')
+  }
   return named(args, reach, cwd, false) ?? allow
 }

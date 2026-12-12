@@ -96,3 +96,27 @@ test('sort now during another pass runs once that pass ends', async () => {
   await first
   expect(sorted).toEqual(['first', 'other'])
 })
+
+test('a pass whose images the API refuses sorts again from the text alone', async () => {
+  const f = fixture()
+  const sent: number[] = []
+  const pipeline = createPipeline({
+    ...f,
+    sources: [],
+    enqueue: () => {},
+    notify: () => {},
+    classify: async (msg) => {
+      const content = msg.message.content as { type: string }[]
+      sent.push(content.filter((b) => b.type === 'image').length)
+      if (content.some((b) => b.type === 'image')) throw new Error('image exceeds 8000 pixels')
+      return JSON.stringify({ actions: [{ type: 'note', messages: ['m1'], title: 'Huge screenshot', body: 'x' }] })
+    },
+  })
+  const m = f.inbox.add(f.ws.id, { source: 'simulated', chatId: f.ws.id, sender: 'A', text: 'see this', images: [{ mediaType: 'image/png', data: new Uint8Array([137, 80, 78, 71]) }], at: 0 })
+  const err = console.error
+  console.error = () => {}
+  await pipeline.processNow(f.ws.id)
+  console.error = err
+  expect(sent).toEqual([1, 0])
+  expect(f.inbox.get(m.id)!.state).not.toBe('error')
+})

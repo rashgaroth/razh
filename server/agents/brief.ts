@@ -65,7 +65,7 @@ export function taskPrompt(task: Item, agent: Agent, ws: Workspace, wsDir: strin
           `- Never change files on the checked-out branch of a project folder: other agents share it. For each repository you change, make a worktree on a new branch, e.g. \`git -C ${repos[0]} worktree add ${join(worktreeRoot(wsDir), `${short}-${basename(repos[0] ?? 'repo')}`)} -b ${branch}\`, and edit only inside it.`,
           `- Commit there, push with \`git push -u origin ${branch}\`, open a pull request with \`gh pr create\`, then remove the worktree with \`git -C <repo> worktree remove <worktree>\`.`,
           '- Every shell command that changes files names its folder: `cd <worktree> && …` or `git -C <worktree> …`. One that does not waits for Dwi.',
-          '- Keep shell commands plain: git, gh, the package manager, and everyday file and text tools. Scripts, interpreters and anything unusual wait for Dwi.',
+          '- Keep shell commands plain: git, gh, the package manager, and everyday file and text tools. Scripts, interpreters, adding packages and anything unusual wait for Dwi.',
         ].join('\n')
       : null,
     '- Never merge, deploy, publish or push to main: those wait for Dwi, and asking for them stops your run until Dwi answers. If the task needs one, finish and say so instead.',

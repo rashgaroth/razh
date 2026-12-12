@@ -7,11 +7,19 @@ import { judge } from '../../agents/policy'
 
 // The SDK's query() is replaced so a run's options and permission callback can be inspected without a CLI.
 let options: Record<string, any> = {}
+// While set, a run stays live (its stream never ends), as a CLI waiting for the next message does.
+let hold = false
 mock.module('@anthropic-ai/claude-agent-sdk', () => ({
   ...sdk,
   query: ({ options: o }: { options: Record<string, any> }) => {
     options = o
-    return { close() {}, interrupt: async () => {}, async *[Symbol.asyncIterator]() {} }
+    const live = hold
+    return {
+      close() {},
+      interrupt: async () => {},
+      setPermissionMode: async () => {},
+      [Symbol.asyncIterator]: () => ({ next: () => (live ? new Promise(() => {}) : Promise.resolve({ done: true, value: undefined })) }),
+    }
   },
 }))
 const { createRunner } = await import('../../claude/runner')
@@ -75,4 +83,20 @@ test("a session an agent owns that the browser starts afresh (Reset) still runs 
   )
   await runner.send('44444444-4444-4444-8444-444444444444', 'Again', { newSession: { cwd: '/ws', permissionMode: 'bypassPermissions' } })
   expect(options).toMatchObject({ tools: ['Read', 'TodoWrite'], permissionMode: 'default', allowDangerouslySkipPermissions: false })
+})
+
+test('a live agent run picks up its narrowed reach on the next send', async () => {
+  let reach = { tools: ['Read', 'Edit'], writable: ['/work/web'], readable: ['/work/web', '/ws'], cwd: '/ws' }
+  const agent = () => ({ tools: reach.tools, dirs: ['/work/web'], append: '', maxTurns: 5, judge: (t: string, i: Record<string, unknown>) => judge(t, i, reach) })
+  const id = '44444444-4444-4444-8444-444444444444'
+  hold = true
+  const runner = createRunner(() => {}, join(mkdtempSync(join(tmpdir(), 'razh-agent-')), 'modes.json'), undefined, () => agent())
+  await runner.send(id, 'Hi', { newSession: { cwd: '/ws', permissionMode: 'default' }, agent: agent() })
+  const canUse = options.canUseTool
+  const signal = new AbortController().signal
+  expect(await canUse('Edit', { file_path: '/work/web/a.ts' }, { signal })).toMatchObject({ behavior: 'allow' })
+  reach = { ...reach, tools: ['Read'], writable: [] }
+  await runner.send(id, 'Again')
+  expect(await canUse('Edit', { file_path: '/work/web/a.ts' }, { signal })).toMatchObject({ behavior: 'deny' })
+  hold = false
 })
