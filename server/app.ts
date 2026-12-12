@@ -1,4 +1,6 @@
 import { createLimits } from './account/limits'
+import { createAgentQueue } from './agents/queue'
+import { createAgentStore } from './agents/store'
 import { createContextScanner } from './claude/context'
 import { createRunner } from './claude/runner'
 import { createCodexRpc } from './codex/rpc'
@@ -8,6 +10,10 @@ import { PORT, VITE_PORT } from './config'
 import { createGuard } from './core/guard'
 import { broadcast, publish, publishTerm } from './events'
 import { createFolderTags } from './fs/tags'
+import { createPipeline } from './inbox/pipeline'
+import { createSimulatedSource } from './inbox/source'
+import { createInboxStore } from './inbox/store'
+import { createWhatsApp } from './inbox/whatsapp'
 import { notify } from './schedule/notify'
 import { createScheduler } from './schedule/scheduler'
 import { createScheduleStore } from './schedule/store'
@@ -17,6 +23,10 @@ import { createTodoStore } from './todos/store'
 import { todoTools } from './todos/tools'
 import { createCodexIndexer } from './usage/codexIndexer'
 import { createIndexer } from './usage/indexer'
+import { createSettings, openWorkspaceDb } from './workspace/db'
+import { createGuideWriter } from './workspace/guide'
+import { createItemStore } from './workspace/items'
+import { createWorkspaceStore } from './workspace/store'
 
 /**
  * Composition root: the services one server process shares, created once.
@@ -49,11 +59,12 @@ export const terminals = createTerminals(publishTerm)
 /** Each chat's to-do note; a change tells open tabs which session's note to refetch. */
 export const todos = createTodoStore(undefined, (sessionId) => broadcast({ type: 'todos', sessionId }))
 
-// Every Claude run here reports to the scheduler too (it follows the runs it started), and gets the @Scheduler and @Todos tools.
+// Every Claude run here reports to the scheduler and the agent queue too (each follows the runs it started), and gets the @Scheduler and @Todos tools.
 export const runner = createRunner(
   (sessionId, event) => {
     publish(sessionId, event)
     scheduler.observe(sessionId, event)
+    agentQueue.observe(sessionId, event)
   },
   undefined,
   (sessionId, cwd) => ({ scheduler: schedulerTools(schedules, scheduler, sessionId, cwd), todos: todoTools(todos, sessionId) }),
@@ -78,3 +89,45 @@ export const busyCount = () => {
   const remote = runner.flags()
   return Object.entries({ ...runner.statuses(), ...codex.statuses() }).filter(([id, s]) => s === 'running' || s === 'waiting' || remote[id]?.remote).length
 }
+
+// Workspaces: their agents, notes and tasks, and the inbox, in one SQLite file. Every write tells open tabs which workspace changed.
+const workspaceDb = openWorkspaceDb()
+const changed = (workspaceId: string) => broadcast({ type: 'workspace', workspaceId })
+export const workspaces = createWorkspaceStore(workspaceDb, undefined, changed)
+export const agents = createAgentStore(workspaceDb, changed)
+export const items = createItemStore(workspaceDb, changed)
+export const inbox = createInboxStore(workspaceDb, undefined, changed)
+/** Writes workspace CLAUDE.md files, one at a time. */
+export const guides = createGuideWriter(workspaces)
+
+/** Agent tasks in line; `index.ts` starts it. A stopped run is reported idle so open chats stop showing it running. */
+export const agentQueue = createAgentQueue({
+  workspaces,
+  agents,
+  items,
+  settings: createSettings(workspaceDb),
+  send: runner.send,
+  stop: (sessionId) => {
+    runner.stop(sessionId)
+    publish(sessionId, { type: 'status', sessionId, status: 'idle' })
+  },
+  notify,
+})
+
+/** Test messages typed on the Inbox tab. */
+export const simulatedInbox = createSimulatedSource()
+/** WhatsApp groups some workspace listens to. */
+export const whatsapp = createWhatsApp({
+  listening: (chatId) => workspaces.byGroup(chatId).length > 0,
+  onChange: () => broadcast({ type: 'whatsapp' }),
+})
+/** Sorts inbox messages into tasks, notes and follow-ups; `index.ts` starts it. */
+export const pipeline = createPipeline({
+  workspaces,
+  agents,
+  items,
+  inbox,
+  sources: [simulatedInbox, whatsapp],
+  enqueue: (taskId) => void agentQueue.enqueue(taskId),
+  notify,
+})

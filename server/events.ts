@@ -28,8 +28,16 @@ export function attachServer(s: Server<undefined>) {
   server = s
 }
 
-/** An event for every open tab: the schedule list changed, or a chat's to-do note did (sent to all, so lists can mark it). */
-export type AppEvent = { type: 'schedules' } | { type: 'todos'; sessionId: string }
+/**
+ * An event for every open tab: the schedule list changed, a chat's to-do note did (sent to all, so lists can mark it),
+ * a workspace or its agents, items or inbox did, the agent queue's settings did, or WhatsApp's connection did.
+ */
+export type AppEvent =
+  | { type: 'schedules' }
+  | { type: 'todos'; sessionId: string }
+  | { type: 'workspace'; workspaceId: string }
+  | { type: 'queue' }
+  | { type: 'whatsapp' }
 
 /** Sends an app-wide event to every socket over the `all` topic. */
 export function broadcast(event: AppEvent) {

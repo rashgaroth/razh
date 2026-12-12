@@ -1,0 +1,107 @@
+import { agentQueue, agents, items, workspaces } from '../../app'
+import { MAX_CONCURRENCY } from '../../agents/queue'
+import { AGENT_TOOLS, DEFAULT_DAILY_TOKENS, PRESETS, type AgentInput } from '../../agents/store'
+import { broadcast } from '../../events'
+import { body, json, type Route } from '../respond'
+import { MODEL_NAME, UUID } from '../validate'
+
+/** Agent definitions of a workspace, and the queue that runs their tasks (concurrency, pause, kill all). */
+
+const MIN_TOKENS = 10_000
+const MAX_TOKENS = 200_000_000
+
+/** Why an agent patch cannot be saved for a workspace with `folders`, or null. */
+function agentError(folders: string[], p: Record<string, unknown>): string | null {
+  const { name, role, prompt, tools, folders: own, model, dailyTokens, enabled } = p
+  if (name !== undefined && (typeof name !== 'string' || !name.trim() || name.length > 60)) return 'A name is 1 to 60 characters.'
+  if (role !== undefined && (typeof role !== 'string' || role.length > 200)) return 'The role is too long.'
+  if (prompt !== undefined && (typeof prompt !== 'string' || prompt.length > 20_000)) return 'The prompt is too long.'
+  if (tools !== undefined && (!Array.isArray(tools) || tools.some((t) => !AGENT_TOOLS.includes(t)))) return 'Unknown tool.'
+  if (own !== undefined && (!Array.isArray(own) || own.some((f) => typeof f !== 'string' || !folders.includes(f))))
+    return 'An agent can only be given folders of its workspace.'
+  if (model !== undefined && model !== null && (typeof model !== 'string' || !MODEL_NAME.test(model))) return 'Invalid model.'
+  if (dailyTokens !== undefined && (!Number.isInteger(dailyTokens) || (dailyTokens as number) < MIN_TOKENS || (dailyTokens as number) > MAX_TOKENS))
+    return `A daily budget is ${MIN_TOKENS.toLocaleString('en')} to ${MAX_TOKENS.toLocaleString('en')} tokens.`
+  if (enabled !== undefined && typeof enabled !== 'boolean') return 'Invalid enabled flag.'
+  return null
+}
+
+const FIELDS = ['name', 'role', 'prompt', 'tools', 'folders', 'model', 'dailyTokens', 'enabled'] as const
+
+function pick(raw: Record<string, unknown>) {
+  const out: Record<string, unknown> = {}
+  for (const k of FIELDS) if (k in raw) out[k] = k === 'model' && raw[k] === null ? undefined : raw[k]
+  return out as Partial<AgentInput>
+}
+
+export const agentRoutes: Route = async (req, url) => {
+  const { method } = req
+  const { pathname } = url
+
+  if (pathname === '/api/queue') {
+    if (method === 'GET') return json(agentQueue.state())
+    if (method === 'POST') {
+      const raw = await body<{ action?: unknown; concurrency?: unknown }>(req)
+      if (raw?.action === 'kill') agentQueue.killAll()
+      else if (raw?.action === 'resume') agentQueue.resume()
+      else if (raw?.action === 'concurrency' && Number.isInteger(raw.concurrency) && (raw.concurrency as number) >= 1 && (raw.concurrency as number) <= MAX_CONCURRENCY)
+        agentQueue.setConcurrency(raw.concurrency as number)
+      else return json({ error: 'Invalid queue action.' }, 400)
+      broadcast({ type: 'queue' })
+      return json(agentQueue.state())
+    }
+    return undefined
+  }
+
+  const make = pathname.match(/^\/api\/workspaces\/([^/]+)\/agents$/)
+  if (make && method === 'POST') {
+    const ws = UUID.test(make[1]!) ? workspaces.get(make[1]!) : undefined
+    if (!ws) return json({ error: 'No workspace with this id.' }, 404)
+    const raw = await body(req)
+    if (!raw) return json({ error: 'Invalid body.' }, 400)
+    const preset = typeof raw.preset === 'string' ? PRESETS[raw.preset as keyof typeof PRESETS] : undefined
+    if (raw.preset !== undefined && !preset) return json({ error: 'Unknown preset.' }, 400)
+    const input = { ...preset, ...pick(raw) }
+    const error = agentError(ws.folders, input) ?? (!input.name ? 'An agent needs a name.' : null)
+    if (error) return json({ error }, 400)
+    const writes = input.tools?.some((t) => t === 'Edit' || t === 'Write')
+    return json(
+      agents.create(ws.id, {
+        name: input.name!.trim(),
+        role: input.role ?? '',
+        prompt: input.prompt ?? '',
+        tools: input.tools ?? ['Read', 'Grep', 'Glob'],
+        // An agent that edits starts with every folder; the user narrows it.
+        folders: input.folders ?? (writes ? ws.folders : []),
+        model: input.model,
+        dailyTokens: input.dailyTokens ?? DEFAULT_DAILY_TOKENS,
+        enabled: input.enabled ?? true,
+      }),
+    )
+  }
+
+  const m = pathname.match(/^\/api\/agents\/([^/]+)$/)
+  if (!m || !UUID.test(m[1]!)) return undefined
+  const agent = agents.get(m[1]!)
+  if (!agent) return json({ error: 'No agent with this id.' }, 404)
+  const ws = workspaces.get(agent.workspaceId)!
+
+  if (method === 'PATCH') {
+    const raw = await body(req)
+    if (!raw) return json({ error: 'Invalid body.' }, 400)
+    const patch = pick(raw)
+    const error = agentError(ws.folders, patch)
+    if (error) return json({ error }, 400)
+    if (typeof patch.name === 'string') patch.name = patch.name.trim()
+    const updated = agents.update(agent.id, patch)
+    // Turning an agent on may free tasks that were waiting for it.
+    if (patch.enabled || patch.dailyTokens) agentQueue.pump()
+    return json(updated)
+  }
+  if (method === 'DELETE') {
+    for (const t of items.list(agent.workspaceId)) if (t.assignee === agent.id) agentQueue.cancel(t.id)
+    items.unassign(agent.id)
+    return json({ ok: agents.remove(agent.id) })
+  }
+  return undefined
+}

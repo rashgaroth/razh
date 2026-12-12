@@ -12,6 +12,7 @@ import {
 } from '@anthropic-ai/claude-agent-sdk'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import type { Verdict } from '../agents/policy'
 import { APP_DIR } from '../core/guard'
 import { slimBlock, type Block } from './sessions'
 
@@ -72,8 +73,8 @@ export type ServerEvent =
     }
   | { type: 'approval'; sessionId: string; approval: Approval }
   | { type: 'approval-done'; sessionId: string; id: string }
-  /** `result` is the turn's final reply text, when the turn succeeded. */
-  | { type: 'turn-end'; sessionId: string; costUsd?: number; isError: boolean; result?: string }
+  /** `result` is the turn's final reply text, when the turn succeeded; `tokens` its input, output and cache-write tokens. */
+  | { type: 'turn-end'; sessionId: string; costUsd?: number; tokens?: number; isError: boolean; result?: string }
   /** Remote Control on this run: the claude.ai link a phone opens, or no url once it is off. */
   | { type: 'remote'; sessionId: string; url?: string }
   /**
@@ -119,6 +120,21 @@ export type SendOptions = {
   newSession?: { cwd: string; model?: string; effort?: Effort; permissionMode: PermissionMode }
   /** Started by the scheduler: the run gets no in-process tools, so an unattended run cannot change schedules. Never set from the browser. */
   scheduled?: boolean
+  /** Started by the agent queue for a workspace agent. Never set from the browser. */
+  agent?: AgentRun
+}
+
+/**
+ * How a workspace agent's run differs from a chat: only its tools, the
+ * project folders as extra working directories, its role in the system
+ * prompt, no user settings, and every tool call judged before Dwi is asked.
+ */
+export type AgentRun = {
+  tools: string[]
+  dirs: string[]
+  append: string
+  judge: (tool: string, input: Record<string, unknown>) => Verdict
+  maxTurns: number
 }
 
 /** Builds the in-process MCP servers a run started here gets, by its session and folder. */
@@ -370,10 +386,12 @@ export function createRunner(
     if (msg.type === 'result') {
       // A compaction that never wrote its boundary still ends with the turn.
       compacted(sessionId, run, { state: msg.is_error ? 'failed' : 'done' })
+      const u = msg.usage
       publish(sessionId, {
         type: 'turn-end',
         sessionId,
         costUsd: msg.total_cost_usd,
+        tokens: u ? u.input_tokens + u.output_tokens + (u.cache_creation_input_tokens ?? 0) : undefined,
         isError: msg.is_error,
         result: msg.subtype === 'success' ? msg.result : undefined,
       })
@@ -389,6 +407,7 @@ export function createRunner(
     effort?: Effort
     permissionMode: PermissionMode
     scheduled?: boolean
+    agent?: AgentRun
   }) {
     const input = pushQueue<SDKUserMessage>()
     const pending = new Map<string, Pending>()
@@ -396,7 +415,8 @@ export function createRunner(
     noteMode(sessionId, modes.get(sessionId), opts.permissionMode)
     // Launched with the flag when Bypass is the mode now or the one plan mode returns to.
     const canBypass = opts.permissionMode === 'bypassPermissions' || afterPlan.get(sessionId) === 'bypassPermissions'
-    const mcpServers = !opts.scheduled && tools ? tools(sessionId, opts.cwd) : undefined
+    const { agent } = opts
+    const mcpServers = !opts.scheduled && !agent && tools ? tools(sessionId, opts.cwd) : undefined
 
     const q = query({
       prompt: input,
@@ -406,12 +426,29 @@ export function createRunner(
         effort: opts.effort,
         permissionMode: opts.permissionMode,
         allowDangerouslySkipPermissions: canBypass,
-        systemPrompt: { type: 'preset', preset: 'claude_code', append: VIEWER_HINT },
+        systemPrompt: { type: 'preset', preset: 'claude_code', append: agent ? `${VIEWER_HINT}\n\n${agent.append}` : VIEWER_HINT },
         includePartialMessages: true,
         ...(mcpServers && { mcpServers, allowedTools: ['mcp__scheduler__list_schedules'] }),
+        // User settings are left out so their allow rules cannot wave a merge or a deploy past the agent policy, and
+        // no MCP server or claude.ai connector is loaded: the policy would deny them anyway, after they cost context.
+        ...(agent && {
+          tools: [...agent.tools, 'TodoWrite'],
+          additionalDirectories: agent.dirs,
+          settingSources: ['project' as const],
+          strictMcpConfig: true,
+          settings: { disableClaudeAiConnectors: true },
+          maxTurns: agent.maxTurns,
+        }),
         ...(opts.resume ? { resume: sessionId } : { sessionId }),
-        canUseTool: (toolName, toolInput, { signal, suggestions, title, description }) => {
+        canUseTool: (toolName, toolInput, { signal, suggestions, title, description: asked }) => {
           const ask = toolName === 'AskUserQuestion'
+          let description = asked
+          if (agent) {
+            const verdict = agent.judge(toolName, toolInput)
+            if (verdict.behavior === 'allow') return Promise.resolve({ behavior: 'allow', updatedInput: toolInput })
+            if (verdict.behavior === 'deny') return Promise.resolve({ behavior: 'deny', message: verdict.message })
+            description = verdict.reason
+          }
           // Plan mode asks for every tool. Planning on the way back to Bypass keeps Bypass's promise for everything but
           // edits (plan mode changes nothing), the plan approval and questions, which still come to the user.
           if (
@@ -430,7 +467,7 @@ export function createRunner(
               input: toolInput,
               title: ask ? 'Claude has a question' : title,
               description: ask ? undefined : description,
-              canAlways: !ask && !!suggestions?.length,
+              canAlways: !ask && !agent && !!suggestions?.length,
               questions: ask ? claudeQuestions(toolInput) : undefined,
             }
             pending.set(approval.id, { ...approval, resolve, suggestions })
@@ -505,7 +542,7 @@ export function createRunner(
     if (run.remote) publish(to, { type: 'remote', sessionId: to, url: run.remote })
   }
 
-  async function ensureRun(sessionId: string, newSession?: SendOptions['newSession'], pick: Pick<SendOptions, 'model' | 'effort' | 'scheduled'> = {}) {
+  async function ensureRun(sessionId: string, newSession?: SendOptions['newSession'], pick: Pick<SendOptions, 'model' | 'effort' | 'scheduled' | 'agent'> = {}) {
     const run = runs.get(sessionId)
     if (run) return run
     const mode = modes.get(sessionId)
@@ -513,7 +550,16 @@ export function createRunner(
     const model = pick.model && pick.model !== 'default' ? pick.model : undefined
     const effort = pick.effort || undefined
     if (newSession)
-      return start({ sessionId, resume: false, model, effort, ...newSession, permissionMode: mode ?? newSession.permissionMode, scheduled: pick.scheduled })
+      return start({
+        sessionId,
+        resume: false,
+        model,
+        effort,
+        ...newSession,
+        permissionMode: mode ?? newSession.permissionMode,
+        scheduled: pick.scheduled,
+        agent: pick.agent,
+      })
     const info = await getSessionInfo(sessionId)
     if (!info?.cwd) throw new Error('Session not found.')
     return start({ sessionId, resume: true, cwd: info.cwd, model, effort, permissionMode: mode ?? 'default' })

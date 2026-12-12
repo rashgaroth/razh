@@ -1,0 +1,62 @@
+import { expect, test } from 'bun:test'
+import { judge, within, type Reach } from '../../agents/policy'
+
+const reach: Reach = {
+  tools: ['Read', 'Grep', 'Glob', 'Edit', 'Write', 'Bash'],
+  writable: ['/work/web', '/ws/worktrees'],
+  readable: ['/work/web', '/work/app', '/ws'],
+}
+const bash = (command: string) => judge('Bash', { command }, reach).behavior
+
+test('within matches the folder and below, not a sibling with the same prefix', () => {
+  expect(within('/work/web', '/work/web')).toBe(true)
+  expect(within('/work/web/src/a.ts', '/work/web/')).toBe(true)
+  expect(within('/work/website/a.ts', '/work/web')).toBe(false)
+  expect(within('/work/web/../app/a.ts', '/work/web')).toBe(false)
+})
+
+test('file tools stay inside the folders the agent was given', () => {
+  expect(judge('Edit', { file_path: '/work/web/a.ts' }, reach).behavior).toBe('allow')
+  expect(judge('Write', { file_path: '/ws/worktrees/x/a.ts' }, reach).behavior).toBe('allow')
+  expect(judge('Write', { file_path: '/work/app/a.ts' }, reach).behavior).toBe('deny')
+  expect(judge('MultiEdit', { file_path: '/etc/hosts' }, reach).behavior).toBe('deny')
+  expect(judge('Read', { file_path: '/work/app/a.ts' }, reach).behavior).toBe('allow')
+  expect(judge('Read', { file_path: '/Users/me/.ssh/id_rsa' }, reach).behavior).toBe('deny')
+  expect(judge('Grep', { pattern: 'x' }, reach).behavior).toBe('allow')
+})
+
+test('tools the agent was not given are denied', () => {
+  expect(judge('WebFetch', { url: 'https://x' }, reach).behavior).toBe('deny')
+  expect(judge('Edit', { file_path: '/work/web/a.ts' }, { ...reach, tools: ['Read'] }).behavior).toBe('deny')
+  expect(judge('TodoWrite', {}, { ...reach, tools: [] }).behavior).toBe('allow')
+})
+
+test('branches, agent pushes and pull requests go ahead', () => {
+  expect(bash('git -C /work/web worktree add /ws/worktrees/a -b agent/fullstack/1234')).toBe('allow')
+  expect(bash('git commit -m "Fix the deploy script and merge helpers"')).toBe('allow')
+  expect(bash('git push -u origin agent/fullstack/1234')).toBe('allow')
+  expect(bash('gh pr create --fill')).toBe('allow')
+  expect(bash('bun test && bun run lint')).toBe('allow')
+})
+
+test('merge, other pushes, deploys and releases wait for Dwi', () => {
+  for (const cmd of [
+    'git merge agent/x',
+    'git -C /work/web merge main',
+    'gh pr merge 12 --squash',
+    'git push',
+    'git push origin main',
+    'git push origin HEAD',
+    'git push --force origin agent/x',
+    'git push origin --delete agent/x',
+    'vercel --prod',
+    'bun run deploy',
+    'fly deploy',
+    'npm publish',
+    'gh release create v1',
+    'ssh root@server',
+    'cd /work/web && git push origin main',
+  ])
+    expect([cmd, bash(cmd)]).toEqual([cmd, 'ask'])
+  expect(bash('sudo rm -rf /')).toBe('deny')
+})

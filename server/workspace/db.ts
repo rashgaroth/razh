@@ -1,0 +1,110 @@
+import { Database } from 'bun:sqlite'
+import { join } from 'node:path'
+import { APP_DIR } from '../core/guard'
+
+/**
+ * The workspace database: workspaces, their agents, notes and tasks, and the
+ * inbox. One SQLite file so the inbox can grow without rewriting a JSON file
+ * on every message. Tests pass `:memory:`.
+ */
+
+/** Opens (and creates) the database with every table the workspace domains use. */
+export function openWorkspaceDb(path = join(APP_DIR, 'workspace.db')) {
+  const db = new Database(path, { create: true })
+  db.exec(`
+    PRAGMA journal_mode = WAL;
+    PRAGMA foreign_keys = ON;
+    CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS workspaces (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      folders TEXT NOT NULL,
+      groups_json TEXT NOT NULL DEFAULT '[]',
+      auto_run INTEGER NOT NULL DEFAULT 0,
+      guide_state TEXT NOT NULL DEFAULT 'none',
+      guide_error TEXT,
+      created_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS agents (
+      id TEXT PRIMARY KEY,
+      workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      role TEXT NOT NULL,
+      prompt TEXT NOT NULL,
+      tools TEXT NOT NULL,
+      folders TEXT NOT NULL,
+      model TEXT,
+      daily_tokens INTEGER NOT NULL,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      created_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS items (
+      id TEXT PRIMARY KEY,
+      workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL,
+      title TEXT NOT NULL,
+      body TEXT NOT NULL DEFAULT '',
+      assignee TEXT,
+      status TEXT NOT NULL,
+      origin TEXT NOT NULL DEFAULT 'manual',
+      reports INTEGER NOT NULL DEFAULT 1,
+      sources TEXT NOT NULL DEFAULT '[]',
+      session_id TEXT,
+      cost_usd REAL,
+      tokens INTEGER,
+      error TEXT,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      finished_at INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS items_ws ON items (workspace_id, kind, status);
+    CREATE INDEX IF NOT EXISTS items_session ON items (session_id);
+    CREATE TABLE IF NOT EXISTS inbox (
+      id TEXT PRIMARY KEY,
+      workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+      source TEXT NOT NULL,
+      chat_id TEXT NOT NULL,
+      chat_name TEXT,
+      sender TEXT NOT NULL,
+      text TEXT NOT NULL,
+      images TEXT NOT NULL DEFAULT '[]',
+      received_at INTEGER NOT NULL,
+      state TEXT NOT NULL DEFAULT 'pending',
+      outcome TEXT,
+      item_id TEXT
+    );
+    CREATE INDEX IF NOT EXISTS inbox_ws ON inbox (workspace_id, state, received_at);
+  `)
+  return db
+}
+
+/** A JSON column as an array of strings; anything else reads as empty. */
+export function strings(raw: string | null | undefined): string[] {
+  try {
+    const v = JSON.parse(raw ?? '[]')
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+/** A small key-value setting kept in the same database (queue concurrency, pause). */
+export function createSettings(db: Database) {
+  const get = db.query<{ value: string }, [string]>('SELECT value FROM kv WHERE key = ?')
+  const set = db.query('INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+  return {
+    get: <T>(key: string, fallback: T): T => {
+      const row = get.get(key)
+      if (!row) return fallback
+      try {
+        return JSON.parse(row.value) as T
+      } catch {
+        return fallback
+      }
+    },
+    set: (key: string, value: unknown) => void set.run(key, JSON.stringify(value)),
+  }
+}
+
+/** Settings as the queue uses them. */
+export type Settings = ReturnType<typeof createSettings>

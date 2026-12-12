@@ -1,4 +1,4 @@
-import { busyCount, scheduler } from './app'
+import { agentQueue, busyCount, pipeline, scheduler } from './app'
 import { HOST, PORT } from './config'
 import { attachServer } from './events'
 import { handle } from './http/handler'
@@ -15,6 +15,8 @@ import { websocket } from './http/socket'
 const server = Bun.serve({ hostname: HOST, port: PORT, fetch: handle, websocket })
 attachServer(server)
 scheduler.start()
+agentQueue.pump()
+void pipeline.start()
 
 // The dev runner (server/dev.ts) asks before it restarts, so a turn in progress or a question waiting on the user is not cut off.
 process.on('message', () => {
