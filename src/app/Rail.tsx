@@ -12,13 +12,14 @@ import IconNew from '~icons/solar/add-circle-bold-duotone'
 import IconTools from '~icons/solar/plug-circle-bold-duotone'
 import IconSettings from '~icons/solar/settings-bold-duotone'
 import IconSun from '~icons/solar/sun-2-bold-duotone'
+import IconWorkspaces from '~icons/solar/layers-bold-duotone'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { setTheme, useResolvedTheme } from '@/lib/theme'
 import { useConnected } from '@/lib/ws'
 import { cn } from '@/lib/utils'
 import { UsageRings } from './UsageRings'
 
-export type View = 'sessions' | 'new' | 'schedules' | 'analytics' | 'tools' | 'settings'
+export type View = 'sessions' | 'new' | 'workspaces' | 'schedules' | 'analytics' | 'tools' | 'settings'
 
 /** `hue` is the item's OKLCH hue: its icon color and, when active, its pill tint. */
 type Item = { id: View; label: string; hue: number; Icon: ComponentType<SVGProps<SVGSVGElement>> }
@@ -26,6 +27,7 @@ type Item = { id: View; label: string; hue: number; Icon: ComponentType<SVGProps
 const ITEMS: Record<View, Item> = {
   sessions: { id: 'sessions', label: 'Sessions', hue: 245, Icon: IconSessions },
   new: { id: 'new', label: 'New session', hue: 40, Icon: IconNew },
+  workspaces: { id: 'workspaces', label: 'Workspaces', hue: 20, Icon: IconWorkspaces },
   schedules: { id: 'schedules', label: 'Schedules', hue: 140, Icon: IconSchedules },
   analytics: { id: 'analytics', label: 'Analytics', hue: 185, Icon: IconAnalytics },
   tools: { id: 'tools', label: 'MCP & Skills', hue: 95, Icon: IconTools },

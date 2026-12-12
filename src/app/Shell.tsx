@@ -10,6 +10,7 @@ import { getPending, pendingRow } from '@/features/sessions/new/pending'
 import { SessionList } from '@/features/sessions/list/SessionList'
 import { Settings } from '@/features/settings/Settings'
 import { Tools } from '@/features/tools/Tools'
+import { Workspaces } from '@/features/workspaces/Workspaces'
 import { SessionWorkspace } from '@/features/sessions/SessionWorkspace'
 import { api } from '@/lib/api'
 import { runCommand } from '@/lib/commands'
@@ -21,7 +22,7 @@ import { Rail, type View } from './Rail'
 /** View and selected session live in the hash so reloads and back/forward keep your place. */
 function readHash(): { view: View; session?: string } {
   const [view, session] = location.hash.slice(1).split('/')
-  const known: View[] = ['sessions', 'new', 'schedules', 'analytics', 'tools', 'settings']
+  const known: View[] = ['sessions', 'new', 'workspaces', 'schedules', 'analytics', 'tools', 'settings']
   return { view: known.includes(view as View) ? (view as View) : 'sessions', session: session || undefined }
 }
 
@@ -123,6 +124,7 @@ export function Shell() {
               </ResizablePanelGroup>
             )}
             {view === 'new' && <NewSession onStart={(id) => go('sessions', id)} />}
+            {view === 'workspaces' && <Workspaces selected={session} onSelect={(id) => go('workspaces', id)} />}
             {view === 'schedules' && <Schedules selected={session} onSelect={(id) => go('schedules', id)} />}
             {view === 'analytics' && <Analytics onOpenSession={(id) => go('sessions', id)} />}
             {view === 'tools' && <Tools />}

@@ -11,6 +11,7 @@ import IconMoon from '~icons/solar/moon-bold-duotone'
 import IconSettings from '~icons/solar/settings-bold-duotone'
 import IconTools from '~icons/solar/plug-circle-bold-duotone'
 import IconSun from '~icons/solar/sun-2-bold-duotone'
+import IconWorkspaces from '~icons/solar/layers-bold-duotone'
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut } from '@/components/ui/command'
 import { projectName, timeAgo } from '@/lib/format'
 import { setTheme } from '@/lib/theme'
@@ -58,6 +59,9 @@ export function CommandPalette({
           <CommandItem onSelect={() => onPick({ kind: 'view', view: 'schedules' })}>
             <IconSchedules /> Schedules
             <Keys id="schedules" />
+          </CommandItem>
+          <CommandItem onSelect={() => onPick({ kind: 'view', view: 'workspaces' })}>
+            <IconWorkspaces /> Workspaces
           </CommandItem>
           <CommandItem onSelect={() => onPick({ kind: 'view', view: 'analytics' })}>
             <IconAnalytics /> Analytics

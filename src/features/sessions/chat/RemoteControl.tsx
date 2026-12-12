@@ -1,6 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { useMemo, useState } from 'react'
-import { encode } from 'uqr'
+import { useState } from 'react'
 import IconCheck from '~icons/solar/check-circle-bold'
 import IconCopy from '~icons/solar/copy-bold-duotone'
 import IconFailed from '~icons/solar/danger-triangle-bold-duotone'
@@ -8,6 +7,7 @@ import IconDisconnect from '~icons/solar/link-broken-bold-duotone'
 import IconRetry from '~icons/solar/restart-bold-duotone'
 import IconPhone from '~icons/solar/smartphone-bold-duotone'
 import IconOpen from '~icons/solar/square-arrow-right-up-bold-duotone'
+import { QrCode } from '@/components/QrCode'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { api } from '@/lib/api'
@@ -145,7 +145,7 @@ function Connected({ url, busy, onDisconnect }: { url: string; busy: boolean; on
       </div>
       <p className="px-3 pt-1 text-2xs text-ink-3">Scan with your phone to continue in the Claude app or claude.ai.</p>
 
-      <QrCode value={url} className="mx-3 mt-3" />
+      <QrCode value={url} label="QR code for the Remote Control link" className="mx-3 mt-3" />
 
       <div className="mx-3 mt-2 flex h-7 items-center gap-0.5 rounded-md bg-paper-2 pr-0.5 pl-2">
         <span className="min-w-0 flex-1 truncate font-mono text-2xs text-ink-2">
@@ -198,39 +198,6 @@ function Connected({ url, busy, onDisconnect }: { url: string; busy: boolean; on
         </button>
         <span className="ml-auto pr-1.5 text-2xs text-ink-3">The session stays here.</span>
       </div>
-    </div>
-  )
-}
-
-/**
- * A QR code drawn as SVG: rounded modules and finder rings in fixed ink on a
- * fixed light tile, in both themes, since phone cameras read dark-on-light best.
- */
-function QrCode({ value, className }: { value: string; className?: string }) {
-  const qr = useMemo(() => encode(value, { ecc: 'M', border: 0 }), [value])
-  const n = qr.size
-  const finders: [number, number][] = [
-    [0, 0],
-    [n - 7, 0],
-    [0, n - 7],
-  ]
-  const inFinder = (x: number, y: number) => finders.some(([fx, fy]) => x >= fx && x < fx + 7 && y >= fy && y < fy + 7)
-
-  return (
-    <div className={cn('squircle rounded-md bg-[oklch(0.985_0.004_70)] p-3 ring-1 ring-hairline', className)}>
-      <svg viewBox={`0 0 ${n} ${n}`} role="img" aria-label="QR code for the Remote Control link" className="block aspect-square w-full text-[oklch(0.2_0.006_70)]">
-        <g fill="currentColor">
-          {qr.data.flatMap((row, y) =>
-            row.map((dark, x) => (dark && !inFinder(x, y) ? <rect key={`${x}-${y}`} x={x + 0.06} y={y + 0.06} width={0.88} height={0.88} rx={0.3} /> : null)),
-          )}
-          {finders.map(([x, y]) => (
-            <g key={`${x}-${y}`}>
-              <rect x={x + 0.5} y={y + 0.5} width={6} height={6} rx={1.8} fill="none" stroke="currentColor" strokeWidth={1} />
-              <rect x={x + 2} y={y + 2} width={3} height={3} rx={0.9} />
-            </g>
-          ))}
-        </g>
-      </svg>
     </div>
   )
 }

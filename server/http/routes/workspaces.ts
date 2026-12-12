@@ -36,6 +36,7 @@ function detail(id: string) {
   const ws = workspaces.get(id)!
   return {
     ...ws,
+    dir: workspaces.dir(id),
     guide: workspaces.readGuide(id),
     agents: agents.list(id).map((a) => ({ ...a, usedToday: agentQueue.usedToday(a) })),
     items: items.list(id),

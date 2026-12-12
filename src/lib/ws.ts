@@ -35,8 +35,13 @@ export type Compaction = {
   error?: string
 }
 
-/** An app-wide event: the schedule list changed, or a chat's to-do note did. */
-export type AppEvent = { type: 'schedules' } | { type: 'todos'; sessionId: string }
+/** An app-wide event: the schedule list changed, a chat's to-do note did, a workspace did, the agent queue did, or WhatsApp's link did. */
+export type AppEvent =
+  | { type: 'schedules' }
+  | { type: 'todos'; sessionId: string }
+  | { type: 'workspace'; workspaceId: string }
+  | { type: 'queue' }
+  | { type: 'whatsapp' }
 
 /** What a running agent is doing: thinking, running a tool (by name), writing its reply, or retrying a failed API call. */
 export type Phase = {
@@ -87,6 +92,7 @@ let opened: Promise<WebSocket> | null = null
 let retry = 0
 const listeners = new Set<Listener>()
 const appListeners = new Set<(event: AppEvent) => void>()
+const APP_EVENTS = new Set<string>(['schedules', 'todos', 'workspace', 'queue', 'whatsapp'])
 /** sessionId → provider and listener count, replayed after a reconnect. */
 const subscriptions = new Map<string, { provider: Provider; count: number }>()
 
@@ -122,8 +128,8 @@ function connect(): Promise<WebSocket> {
           }
           ws.onmessage = (e) => {
             const event = JSON.parse(String(e.data)) as ServerEvent | AppEvent
-            if (event.type === 'schedules' || event.type === 'todos') appListeners.forEach((l) => l(event))
-            else listeners.forEach((l) => l(event))
+            if (APP_EVENTS.has(event.type)) appListeners.forEach((l) => l(event as AppEvent))
+            else listeners.forEach((l) => l(event as ServerEvent))
           }
           ws.onclose = () => {
             socket = null

@@ -12,3 +12,14 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   if (!res.ok) throw new Error(`${res.status} ${await res.text()}`)
   return res.json() as Promise<T>
 }
+
+/** The message of a failed `api()` call: the server's `{ error }` text without the status code. */
+export function apiError(err: Error | null | undefined) {
+  if (!err) return undefined
+  const raw = err.message.replace(/^\d{3}\s+/, '')
+  try {
+    return (JSON.parse(raw) as { error?: string }).error ?? raw
+  } catch {
+    return raw
+  }
+}

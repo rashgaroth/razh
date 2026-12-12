@@ -5,6 +5,8 @@ import { Segmented } from '@/components/Segmented'
 import { Switch } from '@/components/ui/switch'
 import { EffortPicker, ModelPicker } from '@/features/sessions/new/ModelPicker'
 import { MODES, modeHint, parseModel, type Mode } from '@/features/sessions/new/prefs'
+import { useDraft } from '@/hooks/useDraft'
+import { apiError } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { BypassMark } from '../BypassMark'
 import { useRemoveSchedule, useRunSchedule, useUpdateSchedule, type Schedule, type SchedulePatch } from '../model'
@@ -16,17 +18,6 @@ import { RunList } from './RunList'
 /** Plan mode waits for a plan approval nobody is there to give, so schedules offer the other three. */
 const SCHEDULE_MODES = MODES.filter((m) => m.value !== 'plan')
 
-/** Server errors arrive as `400 {"error":"…"}`; the pane shows the message. */
-function apiError(err: Error | null) {
-  if (!err) return undefined
-  const raw = err.message.replace(/^\d{3}\s+/, '')
-  try {
-    return (JSON.parse(raw) as { error?: string }).error ?? raw
-  } catch {
-    return raw
-  }
-}
-
 function Field({ label, children, end }: { label: string; children: ReactNode; end?: ReactNode }) {
   return (
     <section className="space-y-2">
@@ -37,17 +28,6 @@ function Field({ label, children, end }: { label: string; children: ReactNode; e
       {children}
     </section>
   )
-}
-
-/** Text saved when it loses focus; Escape puts the saved value back. */
-function useDraft(saved: string) {
-  const [draft, setDraft] = useState(saved)
-  const [from, setFrom] = useState(saved)
-  if (from !== saved) {
-    setFrom(saved)
-    setDraft(saved)
-  }
-  return [draft, setDraft] as const
 }
 
 /** One schedule, edited in place: every change saves on its own, there is no Save button. */

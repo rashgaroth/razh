@@ -80,6 +80,17 @@ A schedule is a prompt Claude runs in a folder on a cron, each time in a new ses
 - Runs the scheduler starts do not get the scheduler tools, so an unattended run cannot create or change schedules. They default to Bypass, since nobody is there to approve tools; a run that does ask waits and sends a macOS notification, as does every finished or failed run.
 - Cron is read in the Mac's local time zone.
 
+### Workspaces
+
+A workspace groups up to three project folders of one product (Zeta: its web app and its mobile app) with the agents, tasks, notes and inbox that belong to it. Making one starts a background run (Sonnet, read-only tools) that reads the folders and writes the workspace's `CLAUDE.md` into `~/.razh/workspaces/<id>/`; Setup shows it, edits it, or writes it again. Changing the folders writes it again.
+
+- **Tasks and notes.** A task belongs to Dwi, to one of the workspace's agents, or to nobody. Tasks are grouped by what they need: Needs you (waiting on an approval, ready to review, or Dwi's), With agents, Open, Failed or stopped, Done. A task an agent ran keeps its session; its chat opens on the right, where the agent's approval cards wait.
+- **Agents.** An agent is a role, a prompt, a set of tools (Read, Grep, Glob, Edit, Write, Bash, WebSearch, WebFetch), the folders it may change, a model and a daily token budget. Presets: Fullstack, Code reviewer, Marketing. A run starts in the workspace folder (so it reads the workspace `CLAUDE.md`) with the workspace's folders added, no MCP servers and no claude.ai connectors, and at most 80 turns.
+- **Policy.** Every tool call goes through `server/agents/policy.ts` before it runs. File tools may read the workspace's folders and write only the agent's own folders. Bash may make branches, commits and pushes to `agent/…` branches and open pull requests; merging, pushing to any other branch, force pushes, deploys, publishing, infrastructure commands and ssh become an approval card for Dwi; `sudo` is refused. Bash is not confined to folders: a command can still touch files outside them.
+- **Queue.** Agent runs wait in one queue across all workspaces, two at a time by default (one to four, set at the foot of the list). An agent over its daily budget (input, output and cache-write tokens since local midnight) is skipped until the next day. Kill all stops every agent run and pauses the queue until Resume. Each finished run's process is stopped at once. A restart marks runs that were in flight as failed.
+- **Inbox.** Messages (text and up to four images each) come from a source behind one interface (`server/inbox/source.ts`): WhatsApp, or the test field on the Inbox tab. A pass waits a minute after the first new message (or 20 messages, or Sort now), merges identical texts, and asks Sonnet, without tools and with up to 8 images, to turn the batch into agent tasks, notes, questions for Dwi or nothing. Reports of the same problem become one task with a report count, including reports of a task that is still open. Messages are untrusted: an inbox task given to an agent waits for Run unless the workspace turns on *Start agent tasks on their own*.
+- **WhatsApp.** Linked as a device of Dwi's own number with [Baileys](https://github.com/WhiskeySockets/Baileys) (not the Business API): Link WhatsApp shows a QR to scan from Settings, Linked devices. One link serves every workspace; each workspace picks the groups it listens to, and messages from any other chat are dropped without being stored. RAZH never sends a message. Once linked, the connection starts with the server; until then nothing connects.
+
 ### Terminal
 
 The context panel's Terminal tab opens a real shell for the session: your login shell (`$SHELL -l`) on a PTY (Bun's native `terminal` spawn option), started in the session's folder and shown with xterm.js over the same WebSocket as the chat (`term-*` messages, behind the same token and origin check). Each session has one shell; leaving the tab or reloading the page detaches from it, and the last 256 KB of output is replayed on the way back. Inside it, Ctrl shortcuts belong to the shell; ⌘ shortcuts still reach the app.
@@ -174,6 +185,10 @@ The panel's header switches between **Session** (the boxes above) and **Git**. T
 | `~/.razh/schedules.json` | Schedules and their last 50 runs each |
 | `~/.razh/todos.json` | Each chat's to-do note |
 | `~/.razh/folder-tags.json` | Color tags on project folders |
+| `~/.razh/workspace.db` | Workspaces, agents, tasks, notes, inbox messages, queue settings (SQLite) |
+| `~/.razh/workspaces/<id>/` | Each workspace's CLAUDE.md, the folder its agents start in, and their git worktrees |
+| `~/.razh/inbox/` | Images from inbox messages (the newest 500 messages are kept) |
+| `~/.razh/whatsapp/` | The linked WhatsApp device's keys; Unlink deletes them |
 | `~/.razh/token` | Local access token |
 
 ## Project layout
@@ -192,6 +207,9 @@ src/features/sessions/  Everything about one session, by area:
   composer/             composer, permission menu, tokens, drafts
   media/                images, video, audio and PDF output
   support/              context panel boxes; git/ holds its Git tab
+src/features/workspaces/ Workspaces page: list/ (with the agent queue), detail/,
+                        tasks/ (tasks and notes), agents/, inbox/ (WhatsApp)
+src/features/schedules/ Schedules page
 src/features/analytics/ Usage page and per-session cost
 src/features/tools/     MCP & Skills page
 src/features/settings/  Settings
