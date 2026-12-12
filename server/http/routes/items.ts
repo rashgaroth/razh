@@ -72,6 +72,9 @@ export const itemRoutes: Route = async (req, url) => {
     if (error) return json({ error }, 400)
     const live = item.status === 'running' || item.status === 'waiting'
     if (live && ('assignee' in raw || 'status' in raw)) return json({ error: 'Stop the run before changing who has this task.' }, 409)
+    // The queue only follows tasks: a queued or running one turned into a note would be lost to it.
+    if ((live || item.status === 'queued') && 'kind' in raw && raw.kind !== item.kind)
+      return json({ error: 'Stop the run or take the task out of line before making it a note.' }, 409)
     const patch: Partial<ItemInput> = {}
     if (typeof raw.title === 'string') patch.title = raw.title.trim()
     if (typeof raw.body === 'string') patch.body = raw.body

@@ -18,6 +18,7 @@ function setup(opts: { fail?: boolean } = {}) {
       sent.push({ id, text, opts: o })
     },
     stop: (id) => void stopped.push(id),
+    isLive: () => false,
     notify: (title, body) => void notes.push(`${title}: ${body}`),
   })
   const agent = f.agents.create(f.ws.id, { name: 'Fullstack', role: 'Fixes bugs', prompt: 'Be careful.', tools: ['Read', 'Edit', 'Bash'], folders: [f.web], dailyTokens: 1000, enabled: true })
@@ -107,7 +108,7 @@ test('a failed start, a failed turn and a cancel each end the task', async () =>
 test('tasks left running by a previous process are marked failed on start', () => {
   const f = fixture()
   const t = f.items.create(f.ws.id, { kind: 'task', title: 'A', body: '', assignee: null, status: 'running' })
-  createAgentQueue({ ...f, send: async () => {}, stop: () => {}, notify: () => {} })
+  createAgentQueue({ ...f, send: async () => {}, stop: () => {}, isLive: () => false, notify: () => {} })
   expect(f.items.get(t.id)).toMatchObject({ status: 'failed', error: 'RAZH stopped before this task finished.' })
 })
 
@@ -117,6 +118,7 @@ test('a run that goes idle without a result fails and frees its slot', async () 
   queue.enqueue(a.id)
   await Bun.sleep(0)
   queue.observe(sent[0]!.id, { type: 'status', sessionId: sent[0]!.id, status: 'idle' })
+  await Bun.sleep(5)
   expect(items.get(a.id)).toMatchObject({ status: 'failed', error: 'The run stopped before it finished.' })
   expect(queue.state().running).toBe(0)
 })
@@ -130,7 +132,7 @@ test('tokens stay booked when a task runs again, and the direct chat counts too'
   queue.enqueue(a.id)
   await Bun.sleep(0)
   expect(queue.usedToday(agents.get(agent.id)!)).toBe(400)
-  agents.setChat(agent.id, 'chat-1')
+  agents.own('chat-1', agent.id, 'chat')
   queue.observe('chat-1', { type: 'turn-end', sessionId: 'chat-1', isError: false, tokens: 100 })
   expect(queue.usedToday(agents.get(agent.id)!)).toBe(500)
 })
@@ -157,4 +159,26 @@ test('kill all and dropping a workspace stop the agents\' direct chats too', asy
   stopped.length = 0
   queue.dropWorkspace(ws.id)
   expect(stopped).toContain('chat-a')
+})
+
+test('/clear in a running task moves the task with it instead of failing it', async () => {
+  const { queue, sent, items, task } = setup()
+  const a = task('A')
+  queue.enqueue(a.id)
+  await Bun.sleep(0)
+  const old = sent[0]!.id
+  queue.observe(old, { type: 'status', sessionId: old, status: 'idle' })
+  queue.observe(old, { type: 'moved', sessionId: old, to: 'new-id' })
+  await Bun.sleep(5)
+  expect(items.get(a.id)).toMatchObject({ status: 'running', sessionId: 'new-id' })
+})
+
+test('removing an agent stops its sessions and frees its tasks', async () => {
+  const { queue, sent, stopped, items, agent, task } = setup()
+  const a = task('A')
+  queue.enqueue(a.id)
+  await Bun.sleep(0)
+  queue.dropAgent(agent.id)
+  expect(stopped).toContain(sent[0]!.id)
+  expect(items.get(a.id)).toMatchObject({ status: 'cancelled', assignee: null })
 })

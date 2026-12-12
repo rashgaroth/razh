@@ -65,7 +65,13 @@ const SENDS = /\b(?:curl|wget|http|xh|nc|ncat|socat)\b/
 
 /** Commands that change files. Each needs the agent's own folders; an agent without folders asks. */
 const WRITES =
-  /(?:^|[;&|(]\s*)(?:rm|rmdir|mv|cp|mkdir|touch|chmod|chown|ln|truncate|dd|install|patch|tee|unlink)\b|\bsed\s+(?:-\w+\s+)*-i|\bperl\s+-\w*i|>|\bgit\b[^;&|\n]*\b(?:checkout|switch|reset|commit|merge|rebase|stash|clean|restore|apply|am|cherry-pick|revert|worktree|pull|rm|mv|add|init|clone)\b|\b(?:npm|bun|pnpm|yarn)\s+(?:install|i|add|remove|rm|uninstall|update|upgrade|link|ci)\b/
+  /(?:^|[;&|(]\s*)(?:rm|rmdir|mv|cp|mkdir|touch|chmod|chown|ln|truncate|dd|install|patch|tee|unlink|shred)\b|\b(?:rimraf|trash|del-cli)\b|\bfind\b[^;&|\n]*\s-(?:delete|exec|execdir|ok|okdir|fprint\w*)\b|\b(?:sed|g?awk)\s+(?:-\w+\s+)*-i|\bperl\s+-\w*i|>|\bgit\b[^;&|\n]*\b(?:checkout|switch|reset|commit|merge|rebase|stash|clean|restore|apply|am|cherry-pick|revert|worktree|pull|rm|mv|add|init|clone|gc|prune|filter-branch|filter-repo|update-ref|config|submodule)\b|\b(?:npm|bun|pnpm|yarn)\s+(?:install|i|add|remove|rm|uninstall|update|upgrade|link|ci)\b/
+
+/** A `cd` that goes home or back, naming no folder the judgement can check. */
+const BLIND_CD = /(?:^|[;&|(]\s*)(?:cd|pushd|popd)(?:\s+-)?\s*(?:$|[;&|)])/
+
+/** A URL carrying a query string, the easy way to send data out in a plain GET. */
+const URL_WITH_QUERY = /\bhttps?:\/\/[^\s'"]*\?[^\s'"]*=/
 
 /** Redirections that write nothing: to /dev/null, or one stream into another. */
 const HARMLESS_REDIRECT = /\d*>{1,2}\s*\/dev\/null|\d*>&\d/g
@@ -131,6 +137,8 @@ export function judge(tool: string, input: Record<string, unknown>, reach: Reach
       return { behavior: 'deny', message: `This agent may only read the workspace folders: ${reach.readable.join(', ')}.` }
     return { behavior: 'allow' }
   }
+  if (tool === 'WebFetch' && URL_WITH_QUERY.test(String(input.url ?? '')))
+    return { behavior: 'ask', reason: 'Fetching an address that carries data needs your approval.' }
   if (tool === 'Bash') {
     const raw = String(input.command ?? '')
     const unquoted = raw.replace(/'[^']*'/g, "''")
@@ -151,13 +159,19 @@ export function judge(tool: string, input: Record<string, unknown>, reach: Reach
     if (HIDDEN.some((re) => re.test(cmd.replace(SUBSTITUTION, "''"))))
       return { behavior: 'ask', reason: 'This command runs another command that cannot be checked first.' }
     // Paths are read from the raw text: quoting one ("~/.ssh/id_rsa") must not hide it.
-    if (AGENT_CONFIG.test(raw)) return { behavior: 'ask', reason: 'Touching Claude settings or a CLAUDE.md needs your approval.' }
     const stray = strayPath(raw, reach.readable)
     if (stray) return { behavior: 'ask', reason: `This command reaches outside the workspace folders (${stray}).` }
+    if (BLIND_CD.test(cmd)) return { behavior: 'ask', reason: 'This command changes to a folder it does not name.' }
+    if (SENDS.test(cmd) && URL_WITH_QUERY.test(raw)) return { behavior: 'ask', reason: 'Sending a request with data in its address needs your approval.' }
     if (WRITES.test(cmd.replace(HARMLESS_REDIRECT, ''))) {
+      if (AGENT_CONFIG.test(raw)) return { behavior: 'ask', reason: 'Changing Claude settings or a CLAUDE.md needs your approval.' }
       if (!reach.writable.length) return { behavior: 'ask', reason: 'This agent may not change files, and this command does.' }
       const outside = strayPath(raw, reach.writable)
       if (outside) return { behavior: 'ask', reason: `This command changes files outside this agent's folders (${outside}).` }
+      // The shell keeps its folder between commands, so a change must say where it happens: every path it names was
+      // checked above, and a command naming none could be running anywhere.
+      if (!/(?:^|[\s=:'"(<>])\/(?!\/)/.test(raw.replace(HARMLESS_REDIRECT, '')))
+        return { behavior: 'ask', reason: "This command changes files without naming the folder; start it with cd into one of the agent's folders." }
     }
     return { behavior: 'allow' }
   }

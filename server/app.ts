@@ -114,6 +114,7 @@ export const agentQueue = createAgentQueue({
     runner.stop(sessionId)
     publish(sessionId, { type: 'status', sessionId, status: 'idle' })
   },
+  isLive: (sessionId) => sessionId in runner.statuses(),
   notify,
 })
 

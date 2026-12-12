@@ -155,14 +155,14 @@ export function createAgentStore(db: Database, onChange: (workspaceId: string) =
     owner: (sessionId: string) =>
       db.query<{ agentId: string; kind: SessionKind }, [string]>('SELECT agent_id AS agentId, kind FROM agent_sessions WHERE session_id = ?').get(sessionId) ??
       undefined,
-    /** Every session of the agents of a workspace, or of every agent when none is named. */
-    sessions: (workspaceId?: string, kind?: SessionKind) =>
+    /** Every session of one agent, of the agents of one workspace, or of every agent when neither is named. */
+    sessions: ({ workspaceId, agentId }: { workspaceId?: string; agentId?: string } = {}) =>
       db
         .query<{ id: string }, [string | null, string | null]>(
           `SELECT s.session_id AS id FROM agent_sessions s LEFT JOIN agents a ON a.id = s.agent_id
-           WHERE (?1 IS NULL OR a.workspace_id = ?1) AND (?2 IS NULL OR s.kind = ?2)`,
+           WHERE (?1 IS NULL OR a.workspace_id = ?1) AND (?2 IS NULL OR s.agent_id = ?2)`,
         )
-        .all(workspaceId ?? null, kind ?? null)
+        .all(workspaceId ?? null, agentId ?? null)
         .map((r) => r.id),
     /** The agent whose direct chat is this session. */
     byChat: (sessionId: string) => {

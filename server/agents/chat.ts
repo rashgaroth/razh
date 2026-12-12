@@ -1,7 +1,7 @@
 import type { AgentRun, SendOptions, ServerEvent } from '../claude/runner'
 import type { WorkspaceStore } from '../workspace/store'
 import { agentRun } from './brief'
-import type { AgentStore } from './store'
+import type { Agent, AgentStore } from './store'
 
 /**
  * Sessions that belong to a workspace agent: its direct chat with Dwi, and
@@ -14,6 +14,13 @@ export function createAgentSessions({ workspaces, agents, send }: {
   agents: AgentStore
   send: (sessionId: string, text: string, opts: SendOptions) => Promise<void>
 }) {
+  /** An agent turned off, or over today's budget, takes no new turn: not in a new chat, nor in any session it owns. */
+  function refuseIfSpent(agent: Agent) {
+    if (!agent.enabled) throw new Error(`${agent.name} is turned off.`)
+    if (agents.spentSince(agent.id, new Date().setHours(0, 0, 0, 0)) >= agent.dailyTokens)
+      throw new Error(`${agent.name} used its tokens for today. Raise its daily budget to keep talking.`)
+  }
+
   return {
     /**
      * The run options for a session that belongs to an agent, or undefined for
@@ -26,6 +33,7 @@ export function createAgentSessions({ workspaces, agents, send }: {
       const agent = agents.get(owner.agentId)
       const ws = agent && workspaces.get(agent.workspaceId)
       if (!agent || !ws) throw new Error('The agent this chat belongs to was removed, so it cannot continue.')
+      refuseIfSpent(agent)
       return agentRun(agent, ws, workspaces.dir(ws.id), owner.kind)
     },
     /** Follows `/clear`: the session it continues in belongs to the same agent. */
@@ -39,9 +47,7 @@ export function createAgentSessions({ workspaces, agents, send }: {
       const agent = agents.get(agentId)
       const ws = agent && workspaces.get(agent.workspaceId)
       if (!agent || !ws) throw new Error('No agent with this id.')
-      if (!agent.enabled) throw new Error('This agent is turned off.')
-      if (agents.spentSince(agent.id, new Date().setHours(0, 0, 0, 0)) >= agent.dailyTokens)
-        throw new Error(`${agent.name} used its tokens for today. Raise its daily budget to keep talking.`)
+      refuseIfSpent(agent)
       const sessionId = crypto.randomUUID()
       const dir = workspaces.dir(ws.id)
       agents.own(sessionId, agent.id, 'chat')

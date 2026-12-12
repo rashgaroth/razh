@@ -1,4 +1,4 @@
-import { agentQueue, agentSessions, agents, items, workspaces } from '../../app'
+import { agentQueue, agentSessions, agents, workspaces } from '../../app'
 import { MAX_CONCURRENCY } from '../../agents/queue'
 import { AGENT_TOOLS, DEFAULT_DAILY_TOKENS, PRESETS, type AgentInput } from '../../agents/store'
 import { broadcast } from '../../events'
@@ -113,8 +113,7 @@ export const agentRoutes: Route = async (req, url) => {
     return json(updated)
   }
   if (method === 'DELETE') {
-    for (const t of items.list(agent.workspaceId)) if (t.assignee === agent.id) agentQueue.cancel(t.id)
-    items.unassign(agent.id)
+    agentQueue.dropAgent(agent.id)
     return json({ ok: agents.remove(agent.id) })
   }
   return undefined

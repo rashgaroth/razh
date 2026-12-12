@@ -26,6 +26,8 @@ type Deps = {
   send: (sessionId: string, text: string, opts: SendOptions) => Promise<void>
   /** Ends a session's run and frees its process. */
   stop: (sessionId: string) => void
+  /** Whether a Claude run is open for the session. */
+  isLive: (sessionId: string) => boolean
   notify: (title: string, body: string) => void
   now?: () => number
 }
@@ -35,7 +37,7 @@ export type QueueState = { concurrency: number; paused: boolean; running: number
 
 const startOfDay = (ms: number) => new Date(ms).setHours(0, 0, 0, 0)
 
-export function createAgentQueue({ workspaces, agents, items, settings, send, stop, notify, now = Date.now }: Deps) {
+export function createAgentQueue({ workspaces, agents, items, settings, send, stop, isLive, notify, now = Date.now }: Deps) {
   // Runs that were going when RAZH last stopped cannot finish now.
   for (const t of items.withStatus(['running', 'waiting']))
     items.update(t.id, { status: 'failed', error: 'RAZH stopped before this task finished.', finishedAt: now() })
@@ -114,7 +116,15 @@ export function createAgentQueue({ workspaces, agents, items, settings, send, st
       for (const t of own) if (t.status === 'queued') items.update(t.id, { status: 'open' })
       for (const t of own)
         if (t.status === 'running' || t.status === 'waiting') items.update(t.id, { status: 'cancelled', error: 'The workspace was deleted.', finishedAt: now() })
-      for (const id of agents.sessions(workspaceId)) stop(id)
+      for (const id of agents.sessions({ workspaceId })) stop(id)
+      pump()
+    },
+    /** Stops an agent's runs and chats and frees its tasks, before it is removed. */
+    dropAgent(agentId: string) {
+      const own = items.withStatus(['queued', 'running', 'waiting']).filter((t) => t.assignee === agentId)
+      for (const t of own) items.update(t.id, { status: 'cancelled', error: 'The agent was removed.', finishedAt: now() })
+      for (const id of agents.sessions({ agentId })) stop(id)
+      items.unassign(agentId)
       pump()
     },
     /** Takes a task out of line, or stops its run. */
@@ -129,7 +139,8 @@ export function createAgentQueue({ workspaces, agents, items, settings, send, st
       settings.set('queue.paused', true)
       const live = items.withStatus(['running', 'waiting'])
       for (const task of live) finish(task, { status: 'cancelled', error: 'Stopped by Kill all.' })
-      for (const id of agents.sessions(undefined, 'chat')) stop(id)
+      // Chats and task sessions Dwi resumed after a run run outside the task's status; stop every agent session.
+      for (const id of agents.sessions()) stop(id)
       return live.length
     },
     resume() {
@@ -153,11 +164,18 @@ export function createAgentQueue({ workspaces, agents, items, settings, send, st
     usedToday: (agent: Agent) => agent.dailyTokens - tokensLeft(agent),
     /** Follows the runs the queue started; every runner event passes through here. */
     observe(sessionId: string, event: ServerEvent) {
+      // `/clear` in a task's chat: the run goes on under a new id, and so does the task.
+      if (event.type === 'moved') {
+        const moved = items.bySession(sessionId)
+        if (moved) items.update(moved.id, { sessionId: event.to })
+        return
+      }
       if (event.type !== 'turn-end' && event.type !== 'status') return
       const task = items.bySession(sessionId)
-      // Every turn an agent takes counts against its budget: task runs, replies Dwi types into them, and its direct chat.
+      // Every turn an agent takes counts against its budget, in any session it owns: task runs, replies Dwi types
+      // into them, its chats, and what they continue in after /clear.
       if (event.type === 'turn-end' && event.tokens) {
-        const owner = task?.assignee ?? agents.byChat(sessionId)?.id
+        const owner = agents.owner(sessionId)?.agentId ?? task?.assignee
         if (owner) agents.spend(owner, event.tokens, now())
       }
       if (!task || (task.status !== 'running' && task.status !== 'waiting')) return
@@ -174,9 +192,18 @@ export function createAgentQueue({ workspaces, agents, items, settings, send, st
         })
       }
       if (event.status === 'error') return finish(task, { status: 'failed', error: event.error ?? 'The run stopped.' })
-      // A turn that ends normally reports turn-end first and the task has left `running` by now; an idle run here
-      // stopped without a result (its process exited), and would hold a slot forever.
-      if (event.status === 'idle') return finish(task, { status: 'failed', error: 'The run stopped before it finished.' })
+      // A turn that ends normally reports turn-end first and the task has left `running` by now. Otherwise idle means
+      // the process exited without a result, and the task would hold a slot forever, unless the run is still there:
+      // Remote Control reports idle on a live run, and /clear reports it for the old id just before `moved`, so this
+      // looks once that has been handled.
+      if (event.status === 'idle') {
+        setTimeout(() => {
+          const latest = items.get(task.id)
+          if (latest?.sessionId === sessionId && (latest.status === 'running' || latest.status === 'waiting') && !isLive(sessionId))
+            finish(latest, { status: 'failed', error: 'The run stopped before it finished.' })
+        }, 0)
+        return
+      }
       if (event.status === 'waiting' && task.status === 'running') {
         items.update(task.id, { status: 'waiting' })
         notify(who, `Needs your approval: ${task.title}`)

@@ -47,3 +47,15 @@ test('a turned-off agent cannot open a chat', async () => {
   await expect(sessions.start(agent.id, 'hi')).rejects.toThrow('used its tokens for today')
   expect(f.agents.get(agent.id)?.chatSessionId).toBeUndefined()
 })
+
+test('an agent turned off, or over its budget, cannot continue any of its sessions', () => {
+  const f = fixture()
+  const agent = f.agents.create(f.ws.id, { ...agentInput([]), tools: ['Read'], dailyTokens: 100 })
+  const sessions = createAgentSessions({ ...f, send: async () => {} })
+  f.agents.own('old-chat', agent.id, 'chat')
+  expect(sessions.runFor('old-chat')).toBeDefined()
+  f.agents.spend(agent.id, 100)
+  expect(() => sessions.runFor('old-chat')).toThrow('used its tokens')
+  f.agents.update(agent.id, { enabled: false, dailyTokens: 1000 })
+  expect(() => sessions.runFor('old-chat')).toThrow('turned off')
+})

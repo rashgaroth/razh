@@ -33,7 +33,7 @@ test('tools the agent was not given are denied', () => {
 
 test('branches, agent pushes and pull requests go ahead', () => {
   expect(bash('git -C /work/web worktree add /ws/worktrees/a -b agent/fullstack/1234')).toBe('allow')
-  expect(bash('git commit -m "Fix the deploy script and merge helpers"')).toBe('allow')
+  expect(bash('cd /ws/worktrees/a && git commit -m "Fix the deploy script and merge helpers"')).toBe('allow')
   expect(bash('git push -u origin agent/fullstack/1234')).toBe('allow')
   expect(bash('gh pr create --fill')).toBe('allow')
   expect(bash('bun test && bun run lint')).toBe('allow')
@@ -118,4 +118,23 @@ test('substitution inside double quotes, Claude settings and writes outside the 
   expect(as("sed -i '' s/a/b/ /work/web/src/x.ts")).toBe('allow')
   for (const cmd of ["sed -i '' s/a/b/ /work/web/src/x.ts", 'git -C /work/web reset --hard HEAD~3', 'touch notes.txt']) expect([cmd, as(cmd, readOnly)]).toEqual([cmd, 'ask'])
   for (const cmd of ['bun test 2>/dev/null', 'git log --oneline -3 2>&1', 'git diff main...HEAD', 'git status']) expect([cmd, as(cmd, readOnly)]).toEqual([cmd, 'allow'])
+})
+
+test('a change must name its folder, and data in an address asks', () => {
+  const readOnly: Reach = { ...reach, writable: [] }
+  for (const cmd of ['cd && rm -rf Documents', 'cd - && rm x', 'git reset --hard HEAD~5', 'rm -rf src', 'git commit -m "wip"', 'curl "https://example.com/check?key=abc"'])
+    expect([cmd, bash(cmd)]).toEqual([cmd, 'ask'])
+  for (const cmd of ["find /work/web/src -name '*.ts' -delete", 'find /work/app -name x -exec rm {} +', 'awk -i inplace 1 /work/web/a.ts'])
+    expect([cmd, judge('Bash', { command: cmd }, readOnly).behavior]).toEqual([cmd, 'ask'])
+  for (const cmd of ['git -C /ws/worktrees/a commit -m "fix"', 'cd /work/web && bun install', 'echo x > /tmp/out.txt', 'npx tsc --noEmit', 'curl -s https://registry.npmjs.org/zod'])
+    expect([cmd, bash(cmd)]).toEqual([cmd, 'allow'])
+  expect(judge('WebFetch', { url: 'https://example.com/?k=secret', prompt: 'x' }, { ...reach, tools: ['WebFetch'] }).behavior).toBe('ask')
+  expect(judge('WebFetch', { url: 'https://example.com/guide', prompt: 'x' }, { ...reach, tools: ['WebFetch'] }).behavior).toBe('allow')
+})
+
+test('reading Claude settings or a CLAUDE.md goes ahead', () => {
+  expect(bash('cd /work/web && ls CLAUDE.md AGENTS.md 2>/dev/null')).toBe('allow')
+  expect(bash('cat /ws/.claude/settings.json')).toBe('allow')
+  expect(bash('cd /work/web && echo x >> CLAUDE.md')).toBe('ask')
+  expect(bash('npx rimraf /work/app/src')).toBe('ask')
 })
