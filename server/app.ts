@@ -76,7 +76,10 @@ export const runner = createRunner(
     scheduler.observe(sessionId, event)
     agentQueue.observe(sessionId, event)
     agentSessions.observe(sessionId, event)
-    if (event.type === 'moved') moves.set(sessionId, event.to)
+    if (event.type === 'moved') {
+      moves.set(sessionId, event.to)
+      todos.move(sessionId, event.to)
+    }
   },
   undefined,
   (sessionId, cwd) => ({ scheduler: schedulerTools(schedules, scheduler, sessionId, cwd), todos: todoTools(todos, () => movedTo(sessionId)) }),

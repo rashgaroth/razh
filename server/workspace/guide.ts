@@ -105,6 +105,8 @@ export function createGuideWriter(store: WorkspaceStore, ask = askClaude) {
         if (!now) return
         try {
           const guide = unfence(await ask(guidePrompt(now.name, now.folders), store.dir(id), now.folders))
+          // Deleted while Claude was reading: writing would bring its folder back.
+          if (!store.get(id)) return
           store.writeGuide(id, guide)
           if (!store.get(id)?.description) store.update(id, { description: summary(guide) })
         } catch (err) {

@@ -181,7 +181,11 @@ export function InboxPanel({ workspace }: { workspace: WorkspaceDetail }) {
                     {m.chatName && <span className="truncate">{m.chatName}</span>}
                     <span className="ml-auto shrink-0">{timeAgo(m.receivedAt)}</span>
                   </p>
-                  {m.text && <p className="text-xs break-words whitespace-pre-wrap">{m.text}</p>}
+                  {m.text && (
+                    <p title={m.text} className="line-clamp-4 text-xs break-words whitespace-pre-wrap">
+                      {m.text}
+                    </p>
+                  )}
                   {m.images.length > 0 && (
                     <div className="flex gap-1.5">
                       {m.images.map((f) => (

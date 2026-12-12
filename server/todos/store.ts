@@ -70,6 +70,14 @@ export function createTodoStore(file = join(APP_DIR, 'todos.json'), onChange: (s
       save(sessionId)
       return true
     },
+    /** Carries a note over to the session a chat continues in after /clear. */
+    move(from: string, to: string) {
+      if (!notes[from]?.length) return
+      notes[to] = [...(notes[to] ?? []), ...notes[from]!]
+      delete notes[from]
+      save(to)
+      onChange(from)
+    },
     /** Drops every ticked item; returns how many went. */
     clearDone(sessionId: string) {
       const note = notes[sessionId] ?? []

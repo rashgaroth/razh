@@ -28,7 +28,7 @@ export const worktreeRoot = (wsDir: string) => join(wsDir, 'worktrees')
 export function agentRun(agent: Agent, ws: Workspace, wsDir: string, mode: 'task' | 'chat' = 'task'): AgentRun {
   // An agent with no folders changes nothing, its worktrees included.
   const writable = agent.folders.length ? [...agent.folders, worktreeRoot(wsDir)] : []
-  const reach = { tools: agent.tools, writable, readable: [...ws.folders, wsDir] }
+  const reach = { tools: agent.tools, writable, readable: [...ws.folders, wsDir], cwd: wsDir }
   return {
     tools: agent.tools,
     dirs: ws.folders,
@@ -63,8 +63,9 @@ export function taskPrompt(task: Item, agent: Agent, ws: Workspace, wsDir: strin
     agent.tools.includes('Edit') || agent.tools.includes('Write')
       ? [
           `- Never change files on the checked-out branch of a project folder: other agents share it. For each repository you change, make a worktree on a new branch, e.g. \`git -C ${repos[0]} worktree add ${join(worktreeRoot(wsDir), `${short}-${basename(repos[0] ?? 'repo')}`)} -b ${branch}\`, and edit only inside it.`,
-          `- Commit there, push with \`git push -u origin ${branch}\`, open a pull request with \`gh pr create\`, then remove the worktree with \`git worktree remove\`.`,
+          `- Commit there, push with \`git push -u origin ${branch}\`, open a pull request with \`gh pr create\`, then remove the worktree with \`git -C <repo> worktree remove <worktree>\`.`,
           '- Every shell command that changes files names its folder: `cd <worktree> && …` or `git -C <worktree> …`. One that does not waits for Dwi.',
+          '- Keep shell commands plain: git, gh, the package manager, and everyday file and text tools. Scripts, interpreters and anything unusual wait for Dwi.',
         ].join('\n')
       : null,
     '- Never merge, deploy, publish or push to main: those wait for Dwi, and asking for them stops your run until Dwi answers. If the task needs one, finish and say so instead.',

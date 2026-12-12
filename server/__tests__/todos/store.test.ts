@@ -27,3 +27,12 @@ test('to-dos add without repeats, tick, persist, remove and clear', async () => 
   expect(again.remove('s1', added[1]!.id)).toBe(false)
   expect(createTodoStore(file).list('s1')).toHaveLength(2)
 })
+
+test('a note follows its chat to the session it continues in', async () => {
+  const file = join(await mkdtemp(join(tmpdir(), 'razh-todos-')), 'todos.json')
+  const store = createTodoStore(file)
+  store.add('old', ['Test the login on staging'])
+  store.move('old', 'new')
+  expect(store.list('old')).toEqual([])
+  expect(store.list('new').map((t) => t.text)).toEqual(['Test the login on staging'])
+})

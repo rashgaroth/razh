@@ -68,3 +68,31 @@ test('a failed pass marks its batch for retry instead of dropping it', async () 
   console.error = err
   expect(f.inbox.get(m.id)!.state).toBe('error')
 })
+
+test('sort now during another pass runs once that pass ends', async () => {
+  const f = fixture()
+  const other = f.workspaces.create({ name: 'Other', folders: [f.app], groups: [], autoRun: false })
+  let release = () => {}
+  const sorted: string[] = []
+  const pipeline = createPipeline({
+    ...f,
+    sources: [],
+    enqueue: () => {},
+    notify: () => {},
+    // Nothing is due by age, so only the asks sort.
+    now: () => 0,
+    classify: async (msg) => {
+      sorted.push(JSON.stringify(msg.message.content).includes('zz-two') ? 'other' : 'first')
+      if (sorted.length === 1) await new Promise<void>((r) => (release = r))
+      return '{"actions":[]}'
+    },
+  })
+  f.inbox.add(f.ws.id, { source: 'simulated', chatId: f.ws.id, sender: 'A', text: 'one', images: [], at: 0 })
+  f.inbox.add(other.id, { source: 'simulated', chatId: other.id, sender: 'B', text: 'zz-two', images: [], at: 0 })
+  const first = pipeline.processNow(f.ws.id)
+  await Bun.sleep(0)
+  await pipeline.processNow(other.id)
+  release()
+  await first
+  expect(sorted).toEqual(['first', 'other'])
+})

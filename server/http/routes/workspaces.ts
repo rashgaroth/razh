@@ -144,6 +144,8 @@ export const workspaceRoutes: Route = async (req, url) => {
     if (method === 'PUT') {
       const text = (await body<{ text?: unknown }>(req))?.text
       if (typeof text !== 'string' || text.length > MAX_GUIDE) return json({ error: 'Invalid CLAUDE.md.' }, 400)
+      // The run writing it now would replace this edit when it finishes.
+      if (workspaces.get(id)?.guideState === 'generating') return json({ error: 'CLAUDE.md is being written again. Save once it is done.' }, 409)
       workspaces.writeGuide(id, text)
       return json({ ok: true })
     }

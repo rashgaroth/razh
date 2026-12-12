@@ -12,7 +12,7 @@ import {
 } from '@anthropic-ai/claude-agent-sdk'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { Verdict } from '../agents/policy'
+import type { Verdict } from '../agents/reach'
 import { APP_DIR } from '../core/guard'
 import { slimBlock, type Block } from './sessions'
 
@@ -676,7 +676,8 @@ export function createRunner(
               updatedInput: p.input,
               updatedPermissions: usable
                 ? [{ type: 'setMode', mode: usable, destination: 'session' }]
-                : d.decision === 'always'
+                : // An agent's run never keeps a rule: each of its asks comes to Dwi again.
+                  d.decision === 'always' && !run.agent
                   ? p.suggestions
                   : undefined,
             },

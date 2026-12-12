@@ -21,7 +21,7 @@ test('an agent run gets only its tools and folders, and its policy decides befor
   const runner = createRunner((_id, e) => void events.push(e as never), join(mkdtempSync(join(tmpdir(), 'razh-agent-')), 'modes.json'), () => {
     throw new Error('agent runs get no in-process tools')
   })
-  const reach = { tools: ['Read', 'Edit', 'Bash'], writable: ['/work/web'], readable: ['/work/web', '/ws'] }
+  const reach = { tools: ['Read', 'Edit', 'Bash'], writable: ['/work/web'], readable: ['/work/web', '/ws'], cwd: '/ws' }
   await runner.send('11111111-1111-4111-8111-111111111111', 'Fix it', {
     newSession: { cwd: '/ws', permissionMode: 'default' },
     agent: { tools: ['Read', 'Edit', 'Bash'], dirs: ['/work/web'], append: 'You are Dev.', maxTurns: 5, judge: (t, i) => judge(t, i, reach) },
@@ -52,7 +52,7 @@ test('an agent run gets only its tools and folders, and its policy decides befor
 
 test('an agent run never takes a mode that skips its policy', async () => {
   const runner = createRunner(() => {}, join(mkdtempSync(join(tmpdir(), 'razh-agent-')), 'modes.json'))
-  const reach = { tools: ['Read'], writable: [], readable: ['/ws'] }
+  const reach = { tools: ['Read'], writable: [], readable: ['/ws'], cwd: '/ws' }
   await runner.send('22222222-2222-4222-8222-222222222222', 'Hi', {
     newSession: { cwd: '/ws', permissionMode: 'bypassPermissions' },
     agent: { tools: ['Read'], dirs: [], append: '', maxTurns: 5, judge: (t, i) => judge(t, i, reach) },
@@ -68,7 +68,7 @@ test('an agent run never takes a mode that skips its policy', async () => {
 })
 
 test("a session an agent owns that the browser starts afresh (Reset) still runs as the agent's", async () => {
-  const reach = { tools: ['Read'], writable: [], readable: ['/ws'] }
+  const reach = { tools: ['Read'], writable: [], readable: ['/ws'], cwd: '/ws' }
   const run = { tools: ['Read'], dirs: [], append: 'You are Dev.', maxTurns: 5, judge: (t: string, i: Record<string, unknown>) => judge(t, i, reach) }
   const runner = createRunner(() => {}, join(mkdtempSync(join(tmpdir(), 'razh-agent-')), 'modes.json'), undefined, (id) =>
     id === '44444444-4444-4444-8444-444444444444' ? run : undefined,

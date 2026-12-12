@@ -122,15 +122,19 @@ export function createPipeline({ workspaces, agents, items, inbox, sources, enqu
     }
   }
 
-  /** Runs passes one after another while any workspace has a batch due (or `force` names one). */
+  // Workspaces asked to sort now; a pass already running picks them up when it finishes.
+  const forced = new Set<string>()
+
+  /** Runs passes one after another while any workspace has a batch due (or was asked to sort now). */
   async function drain(force?: string) {
+    if (force) forced.add(force)
     if (busy) return
     busy = true
     try {
       for (let guard = 0; guard < 50; guard++) {
-        const due = inbox.waiting().find((w) => w.workspace_id === force || w.n >= BATCH_MAX || now() - w.first >= BATCH_DELAY_MS)
+        const due = inbox.waiting().find((w) => forced.has(w.workspace_id) || w.n >= BATCH_MAX || now() - w.first >= BATCH_DELAY_MS)
         if (!due) return
-        if (due.workspace_id === force) force = undefined
+        forced.delete(due.workspace_id)
         await pass(due.workspace_id)
       }
     } finally {
