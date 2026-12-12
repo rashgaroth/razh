@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { actionButton } from '@/components/HoldButton'
 import { api, apiError } from '@/lib/api'
 import { projectName } from '@/lib/format'
+import { cn } from '@/lib/utils'
 import { send, useCall, type Workspace } from '../model'
 import { FoldersField } from './FoldersField'
 
@@ -47,7 +48,7 @@ export function NewWorkspace({ onCreated, onCancel }: { onCreated: (id: string) 
 
       {create.isError && <p className="text-2xs text-error">{apiError(create.error)}</p>}
       <div className="flex items-center gap-2">
-        <button type="submit" disabled={!ready || create.isPending} className={`${actionButton} bg-ink text-paper hover:bg-ink/90`}>
+        <button type="submit" disabled={!ready || create.isPending} className={cn(actionButton, 'bg-ink text-paper hover:bg-ink/90')}>
           {create.isPending ? 'Creating…' : 'Create workspace'}
         </button>
         <button type="button" onClick={onCancel} className={actionButton}>
