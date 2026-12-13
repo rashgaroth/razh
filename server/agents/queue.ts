@@ -29,6 +29,12 @@ type Deps = {
   /** Whether a Claude run is open for the session. */
   isLive: (sessionId: string) => boolean
   notify: (title: string, body: string) => void
+  /**
+   * Hears a run end on its own (to review or failed) or stop to wait on Dwi's approval, with the task as it is
+   * now. Stops by Dwi, Kill all or a removal are not reported: nobody needs telling, and waking a chat then would
+   * start the very run they stopped.
+   */
+  onSettled?: (task: Item) => void
   now?: () => number
 }
 
@@ -37,7 +43,7 @@ export type QueueState = { concurrency: number; paused: boolean; running: number
 
 const startOfDay = (ms: number) => new Date(ms).setHours(0, 0, 0, 0)
 
-export function createAgentQueue({ workspaces, agents, items, settings, send, stop, isLive, notify, now = Date.now }: Deps) {
+export function createAgentQueue({ workspaces, agents, items, settings, send, stop, isLive, notify, onSettled, now = Date.now }: Deps) {
   // Runs that were going when RAZH last stopped cannot finish now.
   for (const t of items.withStatus(['running', 'waiting']))
     items.update(t.id, { status: 'failed', error: 'RAZH stopped before this task finished.', finishedAt: now() })
@@ -55,6 +61,13 @@ export function createAgentQueue({ workspaces, agents, items, settings, send, st
     pump()
   }
 
+  /** Finishes a run that ended on its own, and tells whoever listens. */
+  function settle(task: Item, patch: Partial<Item>) {
+    finish(task, patch)
+    const latest = items.get(task.id)
+    if (latest) onSettled?.(latest)
+  }
+
   async function start(task: Item, agent: Agent) {
     const ws = workspaces.get(task.workspaceId)
     if (!ws) return
@@ -64,11 +77,11 @@ export function createAgentQueue({ workspaces, agents, items, settings, send, st
     items.update(task.id, { status: 'running', sessionId, error: undefined, finishedAt: undefined, costUsd: undefined, tokens: undefined })
     try {
       await send(sessionId, taskPrompt(task, agent, ws, dir), {
-        newSession: { cwd: dir, model: agent.model, permissionMode: ws.permissionMode },
+        newSession: { cwd: dir, model: agent.model, permissionMode: task.permissionMode ?? ws.permissionMode },
         agent: agentRun(agent, ws, dir),
       })
     } catch (err) {
-      finish({ ...task, sessionId }, { status: 'failed', error: err instanceof Error ? err.message : String(err) })
+      settle({ ...task, sessionId }, { status: 'failed', error: err instanceof Error ? err.message : String(err) })
     }
   }
 
@@ -127,11 +140,11 @@ export function createAgentQueue({ workspaces, agents, items, settings, send, st
       items.unassign(agentId)
       pump()
     },
-    /** Takes a task out of line, or stops its run. */
-    cancel(taskId: string) {
+    /** Takes a task out of line, or stops its run; `reason` says who stopped it. */
+    cancel(taskId: string, reason = 'Stopped by Dwi.') {
       const task = items.get(taskId)
       if (!task) return
-      if (task.status === 'running' || task.status === 'waiting') return finish(task, { status: 'cancelled', error: 'Stopped by Dwi.' })
+      if (task.status === 'running' || task.status === 'waiting') return finish(task, { status: 'cancelled', error: reason })
       if (task.status === 'queued') items.update(taskId, { status: 'open' })
     },
     /** Stops every agent run, direct chats included, and pauses the queue, so nothing new starts until it is resumed. */
@@ -184,14 +197,14 @@ export function createAgentQueue({ workspaces, agents, items, settings, send, st
       if (event.type === 'turn-end') {
         const ok = !event.isError
         notify(who, ok ? `Finished: ${task.title}` : `Failed: ${task.title}`)
-        return finish(task, {
+        return settle(task, {
           status: ok ? 'review' : 'failed',
           costUsd: event.costUsd,
           tokens: event.tokens,
           error: ok ? undefined : event.result || 'The run ended with an error.',
         })
       }
-      if (event.status === 'error') return finish(task, { status: 'failed', error: event.error ?? 'The run stopped.' })
+      if (event.status === 'error') return settle(task, { status: 'failed', error: event.error ?? 'The run stopped.' })
       // A turn that ends normally reports turn-end first and the task has left `running` by now. Otherwise idle means
       // the process exited without a result, and the task would hold a slot forever, unless the run is still there:
       // Remote Control reports idle on a live run, and /clear reports it for the old id just before `moved`, so this
@@ -200,13 +213,14 @@ export function createAgentQueue({ workspaces, agents, items, settings, send, st
         setTimeout(() => {
           const latest = items.get(task.id)
           if (latest?.sessionId === sessionId && (latest.status === 'running' || latest.status === 'waiting') && !isLive(sessionId))
-            finish(latest, { status: 'failed', error: 'The run stopped before it finished.' })
+            settle(latest, { status: 'failed', error: 'The run stopped before it finished.' })
         }, 0)
         return
       }
       if (event.status === 'waiting' && task.status === 'running') {
-        items.update(task.id, { status: 'waiting' })
+        const waiting = items.update(task.id, { status: 'waiting' })
         notify(who, `Needs your approval: ${task.title}`)
+        if (waiting) onSettled?.(waiting)
       }
       if (event.status === 'running' && task.status === 'waiting') items.update(task.id, { status: 'running' })
     },

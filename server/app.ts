@@ -1,9 +1,11 @@
 import { createLimits } from './account/limits'
 import { createAgentSessions } from './agents/chat'
 import { createAgentQueue } from './agents/queue'
+import { createTeam } from './agents/team'
 import { createAgentStore } from './agents/store'
 import { createContextScanner } from './claude/context'
 import { createRunner } from './claude/runner'
+import { readSessionMessages } from './claude/sessions'
 import { createCodexRpc } from './codex/rpc'
 import { createCodexRunner } from './codex/runner'
 import { createCodexThreads } from './codex/threads'
@@ -76,6 +78,7 @@ export const runner = createRunner(
     scheduler.observe(sessionId, event)
     agentQueue.observe(sessionId, event)
     agentSessions.observe(sessionId, event)
+    team.observe(sessionId, event)
     if (event.type === 'moved') {
       moves.set(sessionId, event.to)
       todos.move(sessionId, event.to)
@@ -129,10 +132,23 @@ export const agentQueue = createAgentQueue({
   },
   isLive: (sessionId) => sessionId in runner.statuses(),
   notify,
+  onSettled: (task) => void team.settled(task),
+})
+
+/** What an agent's chat leads with: handing out tasks to the workspace's agents and hearing how they went. */
+export const team = createTeam({
+  workspaces,
+  agents,
+  items,
+  enqueue: (taskId) => void agentQueue.enqueue(taskId),
+  cancel: (taskId, reason) => agentQueue.cancel(taskId, reason),
+  modeOf: runner.modeOf,
+  readMessages: readSessionMessages,
+  send: (sessionId, text) => runner.send(sessionId, text, {}),
 })
 
 /** Agents' direct chats, and the agent behind any session it owns. */
-export const agentSessions = createAgentSessions({ workspaces, agents, send: runner.send })
+export const agentSessions = createAgentSessions({ workspaces, agents, send: runner.send, teamTools: team.tools })
 
 /** Test messages typed on the Inbox tab. */
 export const simulatedInbox = createSimulatedSource()

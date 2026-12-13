@@ -92,7 +92,13 @@ const MAX_TOOL_RESULT = 16_000
 
 export type Block = { type: string; [k: string]: unknown }
 
-/** Drops payload the UI never shows (thinking signatures, huge tool output). */
+/** An inline base64 image block's id in the image store, if it is one. */
+function stashBlock(block: Block) {
+  const source = block.source as { type?: string; media_type?: unknown; data?: unknown } | undefined
+  return source?.type === 'base64' ? stashImage(source.media_type, source.data) : undefined
+}
+
+/** Drops payload the UI never shows (thinking signatures, huge tool output); images a tool returned keep their ids. */
 export function slimBlock(block: Block): Block {
   if (block.type === 'thinking') return { type: 'thinking', thinking: block.thinking }
   if (block.type === 'redacted_thinking') return { type: 'thinking', thinking: '' }
@@ -104,16 +110,17 @@ export function slimBlock(block: Block): Block {
         : Array.isArray(content)
           ? content.map((c: Block) => (c.type === 'text' ? c.text : `[${c.type}]`)).join('\n')
           : ''
+    const images = Array.isArray(content) ? content.filter((c: Block) => c.type === 'image').map(stashBlock).filter((id) => id !== undefined) : []
     return {
       type: 'tool_result',
       tool_use_id: block.tool_use_id,
       is_error: block.is_error ?? false,
       content: text.length > MAX_TOOL_RESULT ? `${text.slice(0, MAX_TOOL_RESULT)}\n… truncated` : text,
+      ...(images.length > 0 && { images }),
     }
   }
   if (block.type === 'image') {
-    const source = block.source as { type?: string; media_type?: unknown; data?: unknown } | undefined
-    const id = source?.type === 'base64' ? stashImage(source.media_type, source.data) : undefined
+    const id = stashBlock(block)
     return id ? { type: 'image', id } : { type: 'image' }
   }
   // PDFs keep only their name; the bytes stay in the transcript. Pasted text keeps its text, for the chip to open.

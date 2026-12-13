@@ -1,9 +1,11 @@
 import { basename, join } from 'node:path'
+import type { McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk'
 import type { AgentRun } from '../claude/runner'
 import type { Item } from '../workspace/items'
 import type { Workspace } from '../workspace/store'
 import { judge } from './policy'
 import type { Agent } from './store'
+import { TEAM_TOOLS } from './team'
 
 /** What an agent run is told and allowed: its system prompt, its first message and its reach. */
 
@@ -21,25 +23,51 @@ export const slug = (s: string) =>
 /** The folder where an agent makes its git worktrees, inside the workspace's own folder. */
 export const worktreeRoot = (wsDir: string) => join(wsDir, 'worktrees')
 
+/** Tools a chat keeps from its agent's: the ones that only look. Changes go through tasks. */
+const LOOKING = new Set(['Read', 'Grep', 'Glob', 'WebSearch', 'WebFetch'])
+
+/** How a chat behaves: a lead who talks like a person and hands the work out. */
+function chatBrief(agent: Agent, team: Agent[]) {
+  const roster = team.map((a) => `- ${a.name}${a.id === agent.id ? ' (you)' : ''}: ${a.role || 'no role given'}${a.enabled ? '' : ' (turned off)'}`).join('\n')
+  return [
+    'In this chat the standing instructions above describe the work you hand out and check, not work you do here.',
+    "Dwi, the owner, is talking with you in a chat app. You lead this workspace's agents the way a senior engineer leads a small team: you understand the ask, decide who does what, hand the work out, follow it and report back.",
+    "Dwi sees only the text you write and the images you share; your tool calls are hidden. Write like a person in a chat: short paragraphs, plain words, the outcome first, in the language and tone Dwi writes in. Speak to Dwi as \"you\" and of yourself as \"I\": work you handed to yourself is work you are doing (\"I'm on it\"), and a teammate is named (\"Code reviewer is checking it\"). No shell commands, logs, stack traces, file paths, code or code formatting unless Dwi asks for them. Pull request links are welcome.",
+    'You change nothing yourself: you have no tools that edit files or run commands. Read the code when it helps you answer or write a good brief. For any change, call assign_task with a brief an agent can follow without this chat; give it to the agent whose role fits, yourself included, and split large work into tasks one agent can finish. Tell Dwi in one line who is on it. Ask Dwi first only when the ask is truly unclear.',
+    'When a turn starts with <team-update …>, it is an automatic update about a task you handed out, not a message from Dwi. Call task_report, then tell Dwi in two to four sentences what was done, the pull request link if there is one, and what Dwi has to do next (review, approve, decide). If the run saved a screenshot or other image worth seeing, show it with share_image. When a run failed, say why in plain words and either hand out a fix or ask Dwi how to go on.',
+    `The team:\n${roster}`,
+  ].join('\n\n')
+}
+
 /**
  * The run options for `agent` working in `ws`, whose own folder is `wsDir`:
- * unattended on a task, or talking with Dwi in its direct chat.
+ * unattended on a task, or leading in its direct chat with Dwi, where it gets
+ * `team` (the workspace's agents) and `mcp` (its team tools).
  */
-export function agentRun(agent: Agent, ws: Workspace, wsDir: string, mode: 'task' | 'chat' = 'task'): AgentRun {
-  // An agent with no folders changes nothing, its worktrees included.
-  const writable = agent.folders.length ? [...agent.folders, worktreeRoot(wsDir)] : []
-  const reach = { tools: agent.tools, writable, readable: [...ws.folders, wsDir], cwd: wsDir }
+export function agentRun(
+  agent: Agent,
+  ws: Workspace,
+  wsDir: string,
+  mode: 'task' | 'chat' = 'task',
+  { team = [agent], mcp }: { team?: Agent[]; mcp?: Record<string, McpSdkServerConfigWithInstance> } = {},
+): AgentRun {
+  const chat = mode === 'chat'
+  const tools = chat ? [...agent.tools.filter((t) => LOOKING.has(t)), ...TEAM_TOOLS] : agent.tools
+  // An agent with no folders changes nothing, its worktrees included; a chat changes nothing at all.
+  const writable = !chat && agent.folders.length ? [...agent.folders, worktreeRoot(wsDir)] : []
+  const reach = { tools, writable, readable: [...ws.folders, wsDir], cwd: wsDir }
   return {
-    tools: agent.tools,
+    tools,
     dirs: ws.folders,
     maxTurns: MAX_TURNS,
     judge: (tool, input) => judge(tool, input, reach),
+    ...(chat && mcp && { mcp }),
     append: [
       `You are "${agent.name}", an agent in the "${ws.name}" workspace. Your role: ${agent.role}.`,
       agent.prompt,
-      mode === 'task'
-        ? 'You work unattended. Dwi, the owner, reads your final reply later. Do not ask questions: make a sensible call and say what you assumed.'
-        : `Dwi, the owner, is talking with you directly. Answer within your role. When asked to change code, work on a new \`agent/${slug(agent.name)}/…\` branch in a git worktree under ${worktreeRoot(wsDir)}, never on a checked-out branch; merging and deploying stay Dwi's.`,
+      chat
+        ? chatBrief(agent, team)
+        : 'You work unattended. Dwi, the owner, reads your final reply later. Do not ask questions: make a sensible call and say what you assumed.',
     ].join('\n\n'),
   }
 }

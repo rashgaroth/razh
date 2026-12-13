@@ -1,6 +1,6 @@
-import type { PermissionMode } from '@anthropic-ai/claude-agent-sdk'
+import type { McpSdkServerConfigWithInstance, PermissionMode } from '@anthropic-ai/claude-agent-sdk'
 import type { AgentRun, Attachment, Effort, SendOptions, ServerEvent } from '../claude/runner'
-import type { WorkspaceStore } from '../workspace/store'
+import type { Workspace, WorkspaceStore } from '../workspace/store'
 import { agentRun } from './brief'
 import type { Agent, AgentStore } from './store'
 
@@ -14,11 +14,22 @@ export function createAgentSessions({
   workspaces,
   agents,
   send,
+  teamTools,
 }: {
   workspaces: WorkspaceStore
   agents: AgentStore
   send: (sessionId: string, text: string, opts: SendOptions) => Promise<void>
+  /** The team MCP server a chat of `lead` leads with. */
+  teamTools?: (chatSessionId: string, lead: Agent, ws: Workspace) => McpSdkServerConfigWithInstance
 }) {
+  /** A session's run options: a task run's, or a chat's with its team and team tools. */
+  function runOf(sessionId: string, agent: Agent, ws: Workspace, kind: 'chat' | 'task'): AgentRun {
+    const dir = workspaces.dir(ws.id)
+    if (kind === 'task') return agentRun(agent, ws, dir)
+    const tools = teamTools?.(sessionId, agent, ws)
+    return agentRun(agent, ws, dir, 'chat', { team: agents.list(ws.id), mcp: tools && { team: tools } })
+  }
+
   /** An agent turned off, or over today's budget, takes no new turn: not in a new chat, nor in any session it owns. */
   function refuseIfSpent(agent: Agent) {
     if (!agent.enabled) throw new Error(`${agent.name} is turned off.`)
@@ -39,7 +50,7 @@ export function createAgentSessions({
       const ws = agent && workspaces.get(agent.workspaceId)
       if (!agent || !ws) throw new Error('The agent this chat belongs to was removed, so it cannot continue.')
       refuseIfSpent(agent)
-      return agentRun(agent, ws, workspaces.dir(ws.id), owner.kind)
+      return runOf(sessionId, agent, ws, owner.kind)
     },
     /** Follows `/clear`: the session it continues in belongs to the same agent. */
     observe(sessionId: string, event: ServerEvent) {
@@ -66,7 +77,7 @@ export function createAgentSessions({
       await send(sessionId, text, {
         attachments: opts.attachments,
         newSession: { cwd: dir, model: opts.model ?? agent.model, effort: opts.effort, permissionMode: opts.permissionMode ?? ws.permissionMode },
-        agent: agentRun(agent, ws, dir, 'chat'),
+        agent: runOf(sessionId, agent, ws, 'chat'),
       })
       agents.setChat(agentId, sessionId)
       return sessionId

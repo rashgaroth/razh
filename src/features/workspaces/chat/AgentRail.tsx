@@ -1,8 +1,8 @@
-import IconAgent from '~icons/solar/cpu-bolt-bold-duotone'
 import IconChat from '~icons/solar/chat-round-dots-bold-duotone'
 import IconNew from '~icons/solar/pen-new-square-bold-duotone'
 import { compact } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { AgentAvatar } from '../agents/AgentAvatar'
 import type { Agent, Item } from '../model'
 import { TaskState } from '../tasks/TaskState'
 
@@ -52,9 +52,7 @@ export function AgentRail({ agents, items, agentId, sessionId, onPick, onNewChat
                   picked ? 'bg-paper-2' : 'hover:bg-paper-2 focus-visible:bg-paper-2',
                 )}
               >
-                <span className={cn('squircle grid size-8 shrink-0 place-items-center rounded-md', picked ? 'bg-ink text-paper' : 'bg-paper-2 text-ink-2')}>
-                  <IconAgent className="size-4" />
-                </span>
+                <AgentAvatar agent={a} className={cn(picked && 'ring-1 ring-ink/20', !a.enabled && 'opacity-50 grayscale')} />
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className={cn('truncate text-xs font-medium', !a.enabled && 'text-ink-3')}>{a.name}</span>
                   <span className="truncate text-2xs text-ink-3">

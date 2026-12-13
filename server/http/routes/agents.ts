@@ -1,11 +1,12 @@
 import type { PermissionMode } from '@anthropic-ai/claude-agent-sdk'
 import { agentQueue, agentSessions, agents, workspaces } from '../../app'
+import { avatarFile, isEmoji, removeAvatar, saveAvatar } from '../../agents/avatar'
 import { MAX_CONCURRENCY } from '../../agents/queue'
 import { AGENT_TOOLS, DEFAULT_DAILY_TOKENS, PRESETS, type AgentInput } from '../../agents/store'
 import type { Effort } from '../../claude/runner'
 import { broadcast } from '../../events'
 import { body, json, type Route } from '../respond'
-import { isClaudeEffort, MODEL_NAME, MODES, UUID, validAttachments } from '../validate'
+import { BASE64, isClaudeEffort, MODEL_NAME, MODES, UUID, validAttachments } from '../validate'
 
 /** Agent definitions of a workspace, and the queue that runs their tasks (concurrency, pause, kill all). */
 
@@ -88,11 +89,32 @@ export const agentRoutes: Route = async (req, url) => {
     )
   }
 
-  const m = pathname.match(/^\/api\/agents\/([^/]+)(\/chat)?$/)
+  const m = pathname.match(/^\/api\/agents\/([^/]+)(\/chat|\/avatar)?$/)
   if (!m || !UUID.test(m[1]!)) return undefined
   const agent = agents.get(m[1]!)
   if (!agent) return json({ error: 'No agent with this id.' }, 404)
   const ws = workspaces.get(agent.workspaceId)!
+  const wsDir = workspaces.dir(ws.id)
+
+  // The agent's uploaded picture; an emoji is set with PATCH { avatar }.
+  if (m[2] === '/avatar') {
+    if (method === 'GET') {
+      const file = avatarFile(wsDir, agent.id, agent.avatar)
+      if (!file || !(await Bun.file(file).exists())) return json({ error: 'This agent has no picture.' }, 404)
+      // The page asks with the avatar's version in the query, so a new upload is a new address.
+      return new Response(Bun.file(file), { headers: { 'cache-control': 'private, max-age=31536000, immutable' } })
+    }
+    if (method === 'PUT') {
+      const raw = await body<{ mediaType?: unknown; data?: unknown }>(req)
+      if (typeof raw?.mediaType !== 'string' || typeof raw.data !== 'string' || !BASE64.test(raw.data)) return json({ error: 'Send a picture as base64.' }, 400)
+      try {
+        return json(agents.setAvatar(agent.id, saveAvatar(wsDir, agent.id, raw.mediaType, Buffer.from(raw.data, 'base64'))))
+      } catch (err) {
+        return json({ error: err instanceof Error ? err.message : 'Could not save the picture.' }, 400)
+      }
+    }
+    return undefined
+  }
 
   // Opens the agent's direct chat with a first message; later messages go through the session socket like any chat.
   if (m[2]) {
@@ -123,9 +145,14 @@ export const agentRoutes: Route = async (req, url) => {
     const raw = await body(req)
     if (!raw) return json({ error: 'Invalid body.' }, 400)
     const patch = pick(raw)
-    const error = agentError(ws.folders, patch)
+    const error = agentError(ws.folders, patch) ?? ('avatar' in raw && raw.avatar !== '' && !isEmoji(raw.avatar) ? 'A picture is one emoji.' : null)
     if (error) return json({ error }, 400)
     if (typeof patch.name === 'string') patch.name = patch.name.trim()
+    // An emoji, or none, takes the place of an uploaded picture.
+    if ('avatar' in raw) {
+      removeAvatar(wsDir, agent.id)
+      agents.setAvatar(agent.id, raw.avatar as string)
+    }
     const updated = agents.update(agent.id, patch)
     // Turning an agent on may free tasks that were waiting for it.
     if (patch.enabled || patch.dailyTokens) agentQueue.pump()

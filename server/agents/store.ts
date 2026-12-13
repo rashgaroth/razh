@@ -32,10 +32,12 @@ export type Agent = {
   enabled: boolean
   /** The session where Dwi talks to this agent directly, once there is one. */
   chatSessionId?: string
+  /** Its picture: an emoji, `image:<ext>:<version>` for an uploaded one (see `avatar.ts`), or empty for its initial. */
+  avatar: string
   createdAt: number
 }
 
-export type AgentInput = Omit<Agent, 'id' | 'workspaceId' | 'createdAt' | 'chatSessionId'>
+export type AgentInput = Omit<Agent, 'id' | 'workspaceId' | 'createdAt' | 'chatSessionId' | 'avatar'>
 
 /** Starting points for new agents; the user edits them like any other. */
 export const PRESETS: Record<'marketing' | 'reviewer' | 'fullstack', Omit<AgentInput, 'folders' | 'enabled' | 'dailyTokens'>> = {
@@ -76,6 +78,7 @@ type Row = {
   daily_tokens: number
   enabled: number
   chat_session_id: string | null
+  avatar: string
   created_at: number
 }
 
@@ -91,6 +94,7 @@ const toAgent = (r: Row): Agent => ({
   dailyTokens: r.daily_tokens,
   enabled: !!r.enabled,
   chatSessionId: r.chat_session_id ?? undefined,
+  avatar: r.avatar ?? '',
   createdAt: r.created_at,
 })
 
@@ -139,6 +143,14 @@ export function createAgentStore(db: Database, onChange: (workspaceId: string) =
       db.query('DELETE FROM agents WHERE id = ?').run(id)
       onChange(a.workspaceId)
       return true
+    },
+    /** Sets the agent's picture (see `Agent.avatar`). */
+    setAvatar(id: string, avatar: string) {
+      const a = get(id)
+      if (!a) throw new Error('No agent with this id.')
+      db.query('UPDATE agents SET avatar = ? WHERE id = ?').run(avatar, id)
+      onChange(a.workspaceId)
+      return get(id)!
     },
     /** Remembers the session of the agent's direct chat. */
     setChat(id: string, sessionId: string) {

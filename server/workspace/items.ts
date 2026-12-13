@@ -1,5 +1,6 @@
 import type { Database } from 'bun:sqlite'
 import { strings } from './db'
+import { AGENT_MODES, type AgentMode } from './store'
 
 /**
  * Notes and tasks of a workspace. Both can be assigned to Dwi or to one of
@@ -35,6 +36,10 @@ export type Item = {
   sources: string[]
   /** The agent session that worked on it. */
   sessionId?: string
+  /** The agent chat that handed this task out; it hears how the run ends. */
+  requestedBy?: string
+  /** The mode its run starts in, when the chat that handed it out picked one; else the workspace's. */
+  permissionMode?: AgentMode
   costUsd?: number
   tokens?: number
   error?: string
@@ -44,7 +49,7 @@ export type Item = {
 }
 
 /** What a caller may set when making or changing an item. */
-export type ItemInput = Pick<Item, 'kind' | 'title' | 'body' | 'assignee'> & Partial<Pick<Item, 'status' | 'origin' | 'sources'>>
+export type ItemInput = Pick<Item, 'kind' | 'title' | 'body' | 'assignee'> & Partial<Pick<Item, 'status' | 'origin' | 'sources' | 'requestedBy' | 'permissionMode'>>
 
 type Row = {
   id: string
@@ -58,6 +63,8 @@ type Row = {
   reports: number
   sources: string
   session_id: string | null
+  requested_by: string | null
+  permission_mode: string | null
   cost_usd: number | null
   tokens: number | null
   error: string | null
@@ -78,6 +85,8 @@ const toItem = (r: Row): Item => ({
   reports: r.reports,
   sources: strings(r.sources),
   sessionId: r.session_id ?? undefined,
+  requestedBy: r.requested_by ?? undefined,
+  permissionMode: AGENT_MODES.includes(r.permission_mode as AgentMode) ? (r.permission_mode as AgentMode) : undefined,
   costUsd: r.cost_usd ?? undefined,
   tokens: r.tokens ?? undefined,
   error: r.error ?? undefined,
@@ -102,6 +111,8 @@ const COLUMNS: Record<keyof Patch, string> = {
   reports: 'reports',
   sources: 'sources',
   sessionId: 'session_id',
+  requestedBy: 'requested_by',
+  permissionMode: 'permission_mode',
   costUsd: 'cost_usd',
   tokens: 'tokens',
   error: 'error',
@@ -157,8 +168,22 @@ export function createItemStore(db: Database, onChange: (workspaceId: string) =>
       const id = crypto.randomUUID()
       const now = Date.now()
       db.query(
-        'INSERT INTO items (id, workspace_id, kind, title, body, assignee, status, origin, sources, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      ).run(id, workspaceId, input.kind, input.title, input.body, input.assignee, input.status ?? 'open', input.origin ?? 'manual', JSON.stringify(input.sources ?? []), now, now)
+        'INSERT INTO items (id, workspace_id, kind, title, body, assignee, status, origin, sources, requested_by, permission_mode, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      ).run(
+        id,
+        workspaceId,
+        input.kind,
+        input.title,
+        input.body,
+        input.assignee,
+        input.status ?? 'open',
+        input.origin ?? 'manual',
+        JSON.stringify(input.sources ?? []),
+        input.requestedBy ?? null,
+        input.permissionMode ?? null,
+        now,
+        now,
+      )
       onChange(workspaceId)
       return get(id)!
     },
@@ -176,6 +201,10 @@ export function createItemStore(db: Database, onChange: (workspaceId: string) =>
       if (!item) return undefined
       const body = note?.trim() ? `${item.body}${item.body ? '\n\n' : ''}Also reported: ${note.trim()}` : item.body
       return update(id, { reports: item.reports + sourceIds.length, sources: [...item.sources, ...sourceIds], body })
+    },
+    /** Points the tasks a chat handed out at the session it continues in after `/clear`. */
+    moveRequester(from: string, to: string) {
+      db.query('UPDATE items SET requested_by = ? WHERE requested_by = ?').run(to, from)
     },
     /** Clears an agent from the items it held when it is removed; unfinished tasks go back to open. */
     unassign(agentId: string) {

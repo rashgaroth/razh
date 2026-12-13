@@ -15,9 +15,10 @@ const src = (id: string) => `/api/images/${id}`
 /**
  * One pasted image as a chip: a thumbnail and its name. Clicking opens the
  * image full size. `inline` sits in a line of text, where the CLI's
- * "[Image #N]" marker was, without pushing the lines apart.
+ * "[Image #N]" marker was, without pushing the lines apart; `photo` shows the
+ * image itself, as a messenger does.
  */
-export function ImageChip({ image, inline = false }: { image: ChatImage; inline?: boolean }) {
+export function ImageChip({ image, inline = false, photo = false }: { image: ChatImage; inline?: boolean; photo?: boolean }) {
   const [failed, setFailed] = useState(false)
   const [loaded, setLoaded] = useState(false)
   const [open, setOpen] = useState(false)
@@ -27,6 +28,24 @@ export function ImageChip({ image, inline = false }: { image: ChatImage; inline?
 
   return (
     <>
+      {photo && usable ? (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          aria-label={`View ${image.name}`}
+          className="pressable squircle block overflow-hidden rounded-lg bg-paper-3 ring-1 ring-hairline ring-inset"
+        >
+          <img
+            src={href}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            onLoad={() => setLoaded(true)}
+            onError={() => setFailed(true)}
+            className={cn('max-h-72 w-full min-w-24 object-cover transition-opacity duration-200 ease-out', loaded ? 'opacity-100' : 'opacity-0')}
+          />
+        </button>
+      ) : (
       <button
         type="button"
         onClick={() => setOpen(true)}
@@ -59,6 +78,7 @@ export function ImageChip({ image, inline = false }: { image: ChatImage; inline?
         </span>
         <span className={cn('text-2xs font-medium whitespace-nowrap', usable ? 'text-ink' : 'text-ink-3')}>{image.name}</span>
       </button>
+      )}
       {usable && (
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogContent

@@ -137,6 +137,8 @@ export type AgentRun = {
   append: string
   judge: (tool: string, input: Record<string, unknown>) => Verdict
   maxTurns: number
+  /** In-process MCP servers the run gets (a chat lead's team tools); the judge still rules on every call. */
+  mcp?: Record<string, McpSdkServerConfigWithInstance>
 }
 
 /** Builds the in-process MCP servers a run started here gets, by its session and folder. */
@@ -455,7 +457,8 @@ export function createRunner(
         // User settings are left out so their allow rules cannot wave a merge or a deploy past the agent policy, and
         // no MCP server or claude.ai connector is loaded: the policy would deny them anyway, after they cost context.
         ...(agent && {
-          tools: [...agent.tools, 'TodoWrite'],
+          tools: [...agent.tools.filter((t) => !t.startsWith('mcp__')), 'TodoWrite'],
+          ...(agent.mcp && { mcpServers: agent.mcp }),
           additionalDirectories: agent.dirs,
           settingSources: ['project' as const],
           strictMcpConfig: true,
@@ -786,5 +789,8 @@ export function createRunner(
     return runs.get(sessionId)?.q
   }
 
-  return { send, setMode, commands, decide, interrupt, stop, snapshot, statuses, flags, liveQuery, remoteControl }
+  /** The mode a session runs in now, or the one its next run starts in. */
+  const modeOf = (sessionId: string) => runs.get(sessionId)?.mode ?? modes.get(sessionId)
+
+  return { send, setMode, commands, decide, interrupt, stop, snapshot, statuses, flags, liveQuery, remoteControl, modeOf }
 }

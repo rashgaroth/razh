@@ -9,6 +9,7 @@ import { api, apiError } from '@/lib/api'
 import { compact } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { send, useCall, type Agent, type Item } from '../model'
+import { AgentAvatar } from './AgentAvatar'
 import { AgentEditor } from './AgentEditor'
 
 const ease = [0.23, 1, 0.32, 1] as const
@@ -77,7 +78,7 @@ export function AgentList({ workspaceId, agents, folders, items }: { workspaceId
                 onClick={() => setOpen(isOpen ? undefined : a.id)}
                 className="pressable flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left outline-none hover:bg-paper-2 focus-visible:bg-paper-2"
               >
-                <IconAgent className={cn('size-4 shrink-0', a.enabled ? 'text-ink-2' : 'text-ink-3/60')} aria-hidden />
+                <AgentAvatar agent={a} size="sm" className={cn(!a.enabled && 'opacity-50 grayscale')} />
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className={cn('truncate text-xs font-medium', !a.enabled && 'text-ink-3')}>{a.name}</span>
                   <span className="truncate text-2xs text-ink-3">{a.enabled ? a.role || 'No role yet' : 'Off'}</span>

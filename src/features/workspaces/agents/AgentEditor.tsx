@@ -6,6 +6,7 @@ import { api, apiError } from '@/lib/api'
 import { compact, projectName } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { AGENT_TOOLS, send, useCall, type Agent, type AgentTool } from '../model'
+import { AvatarPicker } from './AvatarPicker'
 
 /** What each tool lets an agent do, for the line under the toggles. */
 const TOOL_HINT: Record<AgentTool, string> = {
@@ -70,6 +71,7 @@ export function AgentEditor({ agent: a, folders }: { agent: Agent; folders: stri
   return (
     <div className="space-y-4 px-2.5 pt-1 pb-3">
       <div className="flex items-end gap-4">
+        <AvatarPicker agent={a} size="md" />
         <div className="flex-1">
           <Field label="Name">
             <input

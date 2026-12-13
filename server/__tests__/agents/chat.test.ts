@@ -1,5 +1,7 @@
+import type { McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk'
 import { expect, test } from 'bun:test'
 import { createAgentSessions } from '../../agents/chat'
+import { TEAM_TOOLS } from '../../agents/team'
 import type { SendOptions } from '../../claude/runner'
 import { fixture } from '../workspace/fixture'
 
@@ -9,20 +11,35 @@ test("a direct chat starts with the agent's reach, and the agent's chat and task
   const f = fixture()
   const agent = f.agents.create(f.ws.id, { ...agentInput([f.web]), tools: ['Read', 'Edit'] })
   const sent: { sessionId: string; opts: SendOptions }[] = []
-  const sessions = createAgentSessions({ ...f, send: async (sessionId, _text, opts) => void sent.push({ sessionId, opts }) })
+  const led: string[] = []
+  const server = { type: 'sdk', name: 'team' } as unknown as McpSdkServerConfigWithInstance
+  const teamTools = (chatSessionId: string) => {
+    led.push(chatSessionId)
+    return server
+  }
+  const sessions = createAgentSessions({ ...f, send: async (sessionId, _text, opts) => void sent.push({ sessionId, opts }), teamTools })
 
+  // A chat leads: it keeps only the tools that look, gets the team tools and changes nothing itself.
   const chat = await sessions.start(agent.id, 'What does the checkout do?')
   expect(f.agents.get(agent.id)?.chatSessionId).toBe(chat)
   expect(sent[0]?.opts.newSession?.cwd).toBe(f.workspaces.dir(f.ws.id))
-  expect(sent[0]?.opts.agent?.tools).toEqual(['Read', 'Edit'])
-  expect(sent[0]?.opts.agent?.append).toContain('talking with you directly')
+  expect(sent[0]?.opts.agent?.tools).toEqual(['Read', ...TEAM_TOOLS])
+  expect(sent[0]?.opts.agent?.append).toContain('chat app')
+  expect(sent[0]?.opts.agent?.mcp).toEqual({ team: server })
+  expect(led).toEqual([chat])
 
   const resumed = sessions.runFor(chat)
-  expect(resumed?.judge('Edit', { file_path: `${f.app}/x.ts` }).behavior).toBe('deny')
-  expect(resumed?.judge('Edit', { file_path: `${f.web}/x.ts` }).behavior).toBe('allow')
+  expect(resumed?.judge('Edit', { file_path: `${f.web}/x.ts` }).behavior).toBe('deny')
+  expect(resumed?.judge('mcp__team__assign_task', { title: 'x', brief: 'y' }).behavior).toBe('allow')
+  expect(resumed?.mcp).toBeDefined()
 
+  // A task run keeps the agent's own reach.
   f.agents.own('task-session', agent.id, 'task')
-  expect(sessions.runFor('task-session')?.append).toContain('You work unattended')
+  const task = sessions.runFor('task-session')
+  expect(task?.append).toContain('You work unattended')
+  expect(task?.judge('Edit', { file_path: `${f.web}/x.ts` }).behavior).toBe('allow')
+  expect(task?.judge('Edit', { file_path: `${f.app}/x.ts` }).behavior).toBe('deny')
+  expect(task?.mcp).toBeUndefined()
   expect(sessions.runFor('some-other-session')).toBeUndefined()
 
   // A new chat replaces the agent's current one; the old one keeps the agent's reach, and so does a /clear.
@@ -36,9 +53,9 @@ test("a direct chat starts with the agent's reach, and the agent's chat and task
   f.workspaces.update(f.ws.id, { permissionMode: 'bypassPermissions' })
   await sessions.start(agent.id, 'And another')
   expect(sent[2]?.opts.newSession?.permissionMode).toBe('bypassPermissions')
-  expect(sessions.runFor(chat)?.tools).toEqual(['Read', 'Edit'])
+  expect(sessions.runFor(chat)?.tools).toEqual(['Read', ...TEAM_TOOLS])
   sessions.observe(chat, { type: 'moved', sessionId: chat, to: 'cleared' })
-  expect(sessions.runFor('cleared')?.append).toContain('talking with you directly')
+  expect(sessions.runFor('cleared')?.append).toContain('chat app')
 
   // Once the agent is gone its sessions cannot run at all, not even as plain chats.
   f.agents.remove(agent.id)

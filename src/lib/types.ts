@@ -33,7 +33,8 @@ export type Block =
   | { type: 'text'; text: string }
   | { type: 'thinking'; thinking: string }
   | { type: 'tool_use'; id: string; name: string; input: Record<string, unknown> }
-  | { type: 'tool_result'; tool_use_id: string; is_error: boolean; content: string }
+  /** `images`: ids of the images the tool returned (a screenshot it read, one an agent shared). */
+  | { type: 'tool_result'; tool_use_id: string; is_error: boolean; content: string; images?: string[] }
   /** `url` is a local object URL on a message that has not round-tripped yet. */
   | { type: 'image'; id?: string; url?: string }
   /** A PDF (name only) or a long paste, which keeps its `text`. */

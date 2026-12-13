@@ -1,5 +1,4 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { api } from '@/lib/api'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { AnimatePresence, motion } from 'motion/react'
 import { use, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -30,7 +29,6 @@ import { QuestionRecord } from '../prompts/QuestionRecord'
 import { ToolGroup } from '../blocks/ToolGroup'
 import { Working } from './Working'
 import { SkillGroup } from '../blocks/SkillGroup'
-import { Composer } from '../composer/Composer'
 import { Markdown } from '../blocks/Markdown'
 import { DocumentChip, ImageChip, ImageChips, type ChatImage } from './ImageChips'
 import { EmptyState } from '@/components/EmptyState'
@@ -41,7 +39,8 @@ import { StatusDot } from '../list/SessionList'
 import { FolderTagPicker } from '../list/FolderTag'
 import { tagOf, useFolderTags } from '../list/folderTags'
 import { SessionCost } from '@/features/analytics/SessionCost'
-import { addPending, getPending, takeNewSession, takePrompt } from '../new/pending'
+import { getPending, takePrompt } from '../new/pending'
+import { SessionComposer } from './SessionComposer'
 import type { Timeline } from '../useSessionTimeline'
 
 const ease = [0.23, 1, 0.32, 1] as const
@@ -650,68 +649,17 @@ export function SessionView({
         </div>
       </div>
 
-      <Composer
-        key={session.sessionId}
-        sessionId={session.sessionId}
-        cwd={session.cwd}
-        provider={provider}
-        status={live.status}
-        // A fresh session shows the mode it will start in until the server reports one.
-        mode={live.mode ?? getPending(session.sessionId)?.permissionMode}
+      <SessionComposer
+        session={session}
+        timeline={timeline}
         liveElsewhere={liveElsewhere}
         canCompact={rows.length > 0}
-        agent={agent}
-        onSend={(text, opts) => {
-          stick.current = true
-          // A session opened by Clear is created by its first message.
-          const p = takeNewSession(session.sessionId)
-          // Starts in the session's mode; a typed `/plan` rides on the message (`opts`), so approving the plan returns to that mode.
-          const newSession = p && { cwd: p.cwd, model: p.model, effort: p.effort, permissionMode: p.permissionMode }
-          live.send(text, { ...opts, newSession })
-        }}
-        onSetMode={live.setMode}
-        afterPlan={live.afterPlan}
-        onSetAfterPlan={live.setAfterPlan}
-        onClear={
-          onOpenSession && session.cwd
-            ? (pick) => {
-                const sessionId = crypto.randomUUID()
-                // The fresh session keeps this one's permission mode (the one plan mode returns to, if planning), model and effort.
-                const mode = live.mode === 'plan' ? (live.afterPlan ?? 'default') : (live.mode ?? 'default')
-                const permissionMode = mode === 'acceptEdits' || mode === 'bypassPermissions' ? mode : 'default'
-                addPending({ sessionId, provider: 'claude', cwd: session.cwd!, permissionMode, ...pick, prompt: '', createdAt: Date.now() })
-                onOpenSession(sessionId)
-              }
-            : undefined
-        }
-        onReset={
-          provider === 'claude'
-            ? async (pick) => {
-                const id = session.sessionId
-                try {
-                  const { cwd } = await api<{ cwd?: string }>('/api/sessions/reset', {
-                    method: 'POST',
-                    headers: { 'content-type': 'application/json' },
-                    body: JSON.stringify({ sessionId: id }),
-                  })
-                  // Same id, nothing in it: the next message starts a fresh transcript here, in the same mode, model and effort.
-                  const mode = live.mode === 'plan' ? (live.afterPlan ?? 'default') : (live.mode ?? 'default')
-                  const permissionMode = mode === 'acceptEdits' || mode === 'bypassPermissions' ? mode : 'default'
-                  addPending({ sessionId: id, provider: 'claude', cwd: cwd ?? session.cwd ?? '', permissionMode, ...pick, prompt: '', createdAt: Date.now() })
-                  live.reset()
-                  queryClient.setQueryData(['messages', id], [])
-                  queryClient.removeQueries({ queryKey: ['context', id] })
-                  void queryClient.invalidateQueries({ queryKey: ['sessions'] })
-                  return undefined
-                } catch (err) {
-                  return err instanceof Error ? err.message.replace(/^\d{3}\s+/, '').replace(/^\{"error":"(.*)"\}$/, '$1') : 'Could not reset this session.'
-                }
-              }
-            : undefined
-        }
-        onInterrupt={live.interrupt}
-        autoFocus
         lastModel={lastModel}
+        agent={agent}
+        onOpenSession={onOpenSession}
+        onSend={() => {
+          stick.current = true
+        }}
       />
     </div>
   )

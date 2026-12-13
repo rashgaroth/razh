@@ -34,7 +34,8 @@ const MAX_PDF = 10 * MB
 const MAX_ATTACHED = 24 * MB
 /** Characters in one long paste; well past any log or file worth pasting, short of the payload cap. */
 const MAX_PASTE = 500_000
-const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/
+/** Plain base64, as attachments and uploaded pictures arrive. */
+export const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/
 
 /** Checks attachments sent with a message (socket or HTTP); returns them typed, or undefined when any is invalid. */
 export function validAttachments(v: unknown, provider: Provider): Attachment[] | undefined {

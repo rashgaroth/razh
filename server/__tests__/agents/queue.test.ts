@@ -8,6 +8,7 @@ function setup(opts: { fail?: boolean } = {}) {
   const sent: { id: string; text: string; opts: SendOptions }[] = []
   const stopped: string[] = []
   const notes: string[] = []
+  const settled: string[] = []
   const queue = createAgentQueue({
     workspaces: f.workspaces,
     agents: f.agents,
@@ -20,10 +21,11 @@ function setup(opts: { fail?: boolean } = {}) {
     stop: (id) => void stopped.push(id),
     isLive: () => false,
     notify: (title, body) => void notes.push(`${title}: ${body}`),
+    onSettled: (t) => void settled.push(`${t.title}:${t.status}`),
   })
   const agent = f.agents.create(f.ws.id, { name: 'Fullstack', role: 'Fixes bugs', prompt: 'Be careful.', tools: ['Read', 'Edit', 'Bash'], folders: [f.web], dailyTokens: 1000, enabled: true })
   const task = (title: string) => f.items.create(f.ws.id, { kind: 'task', title, body: '', assignee: agent.id })
-  return { ...f, queue, sent, stopped, notes, agent, task }
+  return { ...f, queue, sent, stopped, notes, settled, agent, task }
 }
 
 test("a task run starts in its workspace's permission mode", async () => {
@@ -32,6 +34,26 @@ test("a task run starts in its workspace's permission mode", async () => {
   queue.enqueue(task('A').id)
   await Bun.sleep(0)
   expect(sent[0]!.opts.newSession?.permissionMode).toBe('bypassPermissions')
+})
+
+test("a task a chat handed out runs in the chat's mode, and reports how its run settled, but not a stop", async () => {
+  const { queue, sent, settled, items, agent, ws, task } = setup()
+  const handed = items.create(ws.id, { kind: 'task', title: 'Fix', body: '', assignee: agent.id, requestedBy: 'chat-1', permissionMode: 'acceptEdits' })
+  queue.enqueue(handed.id)
+  await Bun.sleep(0)
+  expect(sent[0]!.opts.newSession?.permissionMode).toBe('acceptEdits')
+  const run = items.get(handed.id)!.sessionId!
+  queue.observe(run, { type: 'status', sessionId: run, status: 'waiting' })
+  queue.observe(run, { type: 'status', sessionId: run, status: 'running' })
+  queue.observe(run, { type: 'turn-end', sessionId: run, isError: false, costUsd: 0.01, tokens: 10, result: 'Done' })
+  expect(settled).toEqual(['Fix:waiting', 'Fix:review'])
+
+  const other = task('Other')
+  queue.enqueue(other.id)
+  await Bun.sleep(0)
+  queue.cancel(other.id)
+  expect(settled).toEqual(['Fix:waiting', 'Fix:review'])
+  expect(items.get(other.id)?.error).toBe('Stopped by Dwi.')
 })
 
 test('two tasks run at once by default, the rest wait in line, and a finished run frees its slot', async () => {

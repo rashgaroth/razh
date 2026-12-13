@@ -12,13 +12,15 @@ import { useSessionContext } from '@/features/sessions/support/useSessionContext
 import type { AppMode, Attached } from '@/features/sessions/useLiveSession'
 import { useSessionTimeline } from '@/features/sessions/useSessionTimeline'
 import { api, apiError } from '@/lib/api'
-import { projectName } from '@/lib/format'
 import type { SessionRow } from '@/lib/types'
+import { AgentAvatar } from '../agents/AgentAvatar'
 import { send, useCall, type Agent, type WorkspaceDetail } from '../model'
+import { MessengerHeader, MessengerView } from './MessengerView'
 
 /**
- * A session's chat. The hooks live here so they only run for a session that is
- * open. It gets no `onOpenSession`, so the composer offers no Clear: a session
+ * A task run's chat, with its tools and output: the agent's direct chat reads
+ * as a messenger instead (`MessengerView`). The hooks live here so they only
+ * run for a session that is open. It gets no `onOpenSession`, so the composer offers no Clear: a session
  * it opened would be a plain chat, not the agent's. New chat in the agent list
  * starts a fresh one; `/clear` typed here stays the agent's.
  */
@@ -82,10 +84,6 @@ function FirstMessage({
       send('POST', { ...m, attachments: m.attachments.map(({ kind, name, mediaType, data }) => ({ kind, name, mediaType, data })) }),
     ),
   )
-  const reach = [
-    agent.tools.length ? agent.tools.join(', ') : 'no tools',
-    agent.folders.length ? `changes ${agent.folders.map((f) => projectName(f)).join(' and ')}` : 'changes nothing',
-  ].join(' · ')
 
   if (!agent.enabled)
     return (
@@ -100,54 +98,53 @@ function FirstMessage({
     )
 
   return (
-    <div className="flex h-full flex-col items-center justify-center px-6 @max-md:px-4">
-      <div className="w-full max-w-[80ch] space-y-3">
-        <div className="space-y-1 px-1">
-          <h2 className="text-lg font-semibold">Chat with {agent.name}</h2>
-          <p className="text-xs text-ink-2">{agent.role || 'No role yet.'}</p>
-          <p className="text-2xs text-ink-3">
-            {reach}.{' '}
-            {mode === 'bypassPermissions'
-              ? 'In Bypass it merges and deploys without asking; its folders and tools still hold.'
-              : 'Merging and deploying still come to you.'}{' '}
+    <div className="@container/chat flex h-full min-h-0 flex-col">
+      <MessengerHeader agent={agent} status={agent.role || 'Online'} />
+      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 text-center @max-md/chat:px-4">
+        <AgentAvatar agent={agent} size="lg" />
+        <div className="max-w-[52ch] space-y-1">
+          <p className="text-sm font-medium">Tell {agent.name} what you need.</p>
+          <p className="text-xs text-ink-2">
+            {agent.name} reads the code, hands the work to the right agent and tells you how it went. Tasks it starts run{' '}
+            {mode === 'bypassPermissions' ? 'in Bypass: merges and deploys go ahead without asking' : 'with merging and deploying left to you'}.{' '}
             <button type="button" onClick={onConfigure} className="underline underline-offset-2 hover:text-ink">
-              Change
+              The team
             </button>
           </p>
         </div>
-        <div className="-mx-6 @max-md:-mx-4">
-          <Composer
-            sessionId={draftId}
-            cwd={ws.dir}
-            provider="claude"
-            status="idle"
-            mode={mode}
-            agent={agent.name}
-            liveElsewhere={false}
-            canCompact={false}
-            autoFocus
-            lastModel={agent.model}
-            blocked={start.isPending ? 'Starting…' : undefined}
-            onSend={(text, opts) => {
-              const attachments = opts.attachments ?? []
-              start.mutate(
-                { text, attachments, permissionMode: mode, model: opts.model, effort: opts.effort },
-                {
-                  onSuccess: (r) => onStarted(r.sessionId),
-                  // The composer cleared on send; put the message back so nothing is lost.
-                  onError: () => {
-                    useDrafts.getState().setText(draftId, text)
-                    useDrafts.getState().setAttachments(draftId, attachments)
-                  },
+      </div>
+      <div className="shrink-0">
+        {start.isError && <p className="mx-auto max-w-[80ch] px-6 text-2xs text-error">{apiError(start.error)}</p>}
+        <Composer
+          sessionId={draftId}
+          cwd={ws.dir}
+          provider="claude"
+          status="idle"
+          mode={mode}
+          agent={agent.name}
+          liveElsewhere={false}
+          canCompact={false}
+          autoFocus
+          lastModel={agent.model}
+          blocked={start.isPending ? 'Starting…' : undefined}
+          onSend={(text, opts) => {
+            const attachments = opts.attachments ?? []
+            start.mutate(
+              { text, attachments, permissionMode: mode, model: opts.model, effort: opts.effort },
+              {
+                onSuccess: (r) => onStarted(r.sessionId),
+                // The composer cleared on send; put the message back so nothing is lost.
+                onError: () => {
+                  useDrafts.getState().setText(draftId, text)
+                  useDrafts.getState().setAttachments(draftId, attachments)
                 },
-              )
-            }}
-            onSetMode={setMode}
-            onSetAfterPlan={setMode}
-            onInterrupt={() => {}}
-          />
-        </div>
-        {start.isError && <p className="px-1 text-2xs text-error">{apiError(start.error)}</p>}
+              },
+            )
+          }}
+          onSetMode={setMode}
+          onSetAfterPlan={setMode}
+          onInterrupt={() => {}}
+        />
       </div>
     </div>
   )
@@ -192,7 +189,11 @@ export function AgentChat({
       </button>
       <div className="min-h-0 flex-1">
         {id ? (
-          <SessionChat key={id} row={sessionRow(id, sessions.data, ws, agent)} agent={agent} />
+          ws.items.some((i) => i.sessionId === id) ? (
+            <SessionChat key={id} row={sessionRow(id, sessions.data, ws, agent)} agent={agent} />
+          ) : (
+            <MessengerView key={id} row={sessionRow(id, sessions.data, ws, agent)} agent={agent} ws={ws} />
+          )
         ) : (
           <FirstMessage key={agent.id} agent={agent} ws={ws} onStarted={onStarted} onConfigure={onConfigure} />
         )}

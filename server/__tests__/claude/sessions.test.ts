@@ -37,3 +37,20 @@ test('slimBlock keeps a pasted text document whole and a PDF as its name only', 
     mediaType: 'application/pdf',
   })
 })
+
+test('slimBlock keeps the images a tool returned as ids beside its text', () => {
+  const png = Buffer.from('png bytes').toString('base64')
+  const slim = slimBlock({
+    type: 'tool_result',
+    tool_use_id: 't1',
+    content: [
+      { type: 'text', text: 'Shared.' },
+      { type: 'image', source: { type: 'base64', media_type: 'image/png', data: png } },
+      { type: 'image', source: { type: 'base64', media_type: 'image/svg+xml', data: png } },
+    ],
+  })
+  expect(slim.content).toBe('Shared.\n[image]\n[image]')
+  expect(slim.images).toHaveLength(1)
+  expect(typeof (slim.images as string[])[0]).toBe('string')
+  expect(slimBlock({ type: 'tool_result', tool_use_id: 't2', content: 'plain' }).images).toBeUndefined()
+})

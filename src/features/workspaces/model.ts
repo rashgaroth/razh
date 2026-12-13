@@ -43,6 +43,8 @@ export type Agent = {
   enabled: boolean
   /** The session of its direct chat with Dwi, once one was started. */
   chatSessionId?: string
+  /** Its picture: an emoji, `image:<ext>:<version>` for an uploaded one, or empty for its initial. */
+  avatar: string
   createdAt: number
   /** Tokens its tasks used today. */
   usedToday: number
@@ -65,6 +67,8 @@ export type Item = {
   reports: number
   sources: string[]
   sessionId?: string
+  /** The agent chat that handed this task out. */
+  requestedBy?: string
   costUsd?: number
   tokens?: number
   error?: string
