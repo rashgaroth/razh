@@ -202,8 +202,8 @@ export function WorkspaceDetail({
                 />
               )}
               {tab === 'agents' && <AgentList workspaceId={w.id} agents={w.agents} folders={w.folders} items={w.items} />}
-              {tab === 'setup' && <SetupPanel workspace={w} onRemoved={onRemoved} />}
-              {tab === 'settings' && <SettingsPanel workspace={w} />}
+              {tab === 'setup' && <SetupPanel workspace={w} />}
+              {tab === 'settings' && <SettingsPanel workspace={w} onRemoved={onRemoved} />}
             </div>
           </div>
         )}

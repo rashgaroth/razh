@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { actionButton } from '@/components/HoldButton'
+import { actionButton, HoldButton } from '@/components/HoldButton'
 import { Switch } from '@/components/ui/switch'
 import { Segmented } from '@/components/Segmented'
 import { api, apiError } from '@/lib/api'
@@ -13,8 +13,13 @@ const MODES: { value: AgentMode; label: string; hint: string }[] = [
   { value: 'bypassPermissions', label: 'Bypass', hint: 'Nothing asks. Chats and task runs merge, push and deploy on their own.' },
 ]
 
-/** The workspace's settings: the permission mode its agents start every new session in, and whether inbox tasks start on their own. */
-export function SettingsPanel({ workspace: w }: { workspace: WorkspaceDetail }) {
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
+
+/** The workspace's settings: the permission mode its agents start every new session in, whether inbox tasks start on their own, and deleting it. */
+export function SettingsPanel({ workspace: w, onRemoved }: { workspace: WorkspaceDetail; onRemoved: () => void }) {
+  const remove = useCall(() => api(`/api/workspaces/${w.id}`, send('DELETE')))
+  const tasks = w.items.filter((i) => i.kind === 'task').length
+  const notes = w.items.length - tasks
   const patch = useCall((p: { permissionMode: AgentMode }) => api(`/api/workspaces/${w.id}`, send('PATCH', p)))
   const autoRun = useCall((on: boolean) => api(`/api/workspaces/${w.id}`, send('PATCH', { autoRun: on })))
   const running = autoRun.variables !== undefined && !autoRun.isError ? autoRun.variables : w.autoRun
@@ -75,6 +80,29 @@ export function SettingsPanel({ workspace: w }: { workspace: WorkspaceDetail }) 
           <Switch checked={running} onCheckedChange={(on) => autoRun.mutate(on)} aria-label="Start inbox tasks on their own" />
         </label>
         {autoRun.isError && <p className="text-2xs text-error">{apiError(autoRun.error)}</p>}
+      </section>
+
+      <section className="space-y-2.5 border-t border-hairline pt-6">
+        <h3 className="text-2xs font-medium tracking-wide text-error uppercase">Delete workspace</h3>
+        <p className="max-w-[60ch] text-xs text-ink-2">Deletes {w.name} and everything in it. Running chats and task runs stop first.</p>
+        <ul className="max-w-[60ch] list-disc space-y-0.5 pl-4 text-2xs text-ink-2 marker:text-ink-3">
+          <li>{plural(w.agents.length, 'agent')} and every chat and task run they had. The transcripts go to the Trash, where you can still recover them.</li>
+          <li>
+            {plural(tasks, 'task')}, {plural(notes, 'note')} and {plural(w.inbox.length, 'inbox message')} with their photos.
+          </li>
+          <li>Its CLAUDE.md and the agents&apos; worktrees.</li>
+          <li>The WhatsApp groups it listens to. WhatsApp itself is unlinked too, unless another workspace still listens to a group.</li>
+        </ul>
+        <p className="max-w-[60ch] text-2xs text-ink-3">The project folders, and the agent branches in them, stay as they are.</p>
+        <div className="pt-1">
+          <HoldButton
+            label={`Hold to delete ${w.name}`}
+            busyLabel="Deleting…"
+            busy={remove.isPending}
+            onConfirm={() => remove.mutate(undefined, { onSuccess: onRemoved })}
+          />
+        </div>
+        {remove.isError && <p className="text-2xs text-error">{apiError(remove.error)}</p>}
       </section>
     </div>
   )

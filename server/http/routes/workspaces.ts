@@ -1,6 +1,8 @@
-import { agentQueue, agents, guides, inbox, items, pipeline, simulatedInbox, workspaces } from '../../app'
+import { agentQueue, agents, guides, inbox, items, pipeline, runner, simulatedInbox, whatsapp, workspaces } from '../../app'
+import { listAllSessions, manageSession } from '../../claude/sessions'
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES, MAX_TEXT } from '../../inbox/store'
 import { DWI } from '../../workspace/items'
+import { removeWorkspace } from '../../workspace/remove'
 import { AGENT_MODES, MAX_FOLDERS, type AgentMode, type Workspace, type WorkspaceInput } from '../../workspace/store'
 import { body, json, type Route } from '../respond'
 import { isDir, UUID } from '../validate'
@@ -132,9 +134,20 @@ export const workspaceRoutes: Route = async (req, url) => {
       return json(detail(id))
     }
     if (method === 'DELETE') {
-      agentQueue.dropWorkspace(id)
-      inbox.purge(id)
-      return json({ ok: workspaces.remove(id) })
+      const done = await removeWorkspace(id, {
+        workspaces,
+        agents,
+        inbox,
+        dropWorkspace: agentQueue.dropWorkspace,
+        sessionsIn: async (dir) =>
+          (await listAllSessions())
+            .filter((s) => s.cwd && (s.cwd === dir || s.cwd.startsWith(`${dir}/`)))
+            .map((s) => s.sessionId),
+        stop: runner.stop,
+        deleteSession: (sessionId) => manageSession(sessionId, 'delete'),
+        whatsapp,
+      })
+      return json({ ok: done.removed, ...done })
     }
   }
 

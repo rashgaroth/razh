@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import IconMagic from '~icons/solar/magic-stick-3-bold-duotone'
 import IconPen from '~icons/solar/pen-bold-duotone'
-import { actionButton, HoldButton } from '@/components/HoldButton'
+import { actionButton } from '@/components/HoldButton'
 import { Markdown } from '@/features/sessions/blocks/Markdown'
 import { api, apiError } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -62,7 +62,12 @@ function Guide({ workspace: w }: { workspace: WorkspaceDetail }) {
             className="squircle field-sizing-content max-h-[70vh] min-h-48 w-full resize-none rounded-md bg-paper-2 px-3 py-2.5 font-mono text-2xs leading-relaxed outline-none focus:ring-1 focus:ring-ink-3/40"
           />
           <div className="flex items-center gap-1.5">
-            <button type="button" className={cn(actionButton, 'bg-ink text-paper hover:bg-ink/90')} disabled={save.isPending} onClick={() => save.mutate(draft, { onSuccess: () => setEditing(false) })}>
+            <button
+              type="button"
+              className={cn(actionButton, 'bg-ink text-paper hover:bg-ink/90')}
+              disabled={save.isPending}
+              onClick={() => save.mutate(draft, { onSuccess: () => setEditing(false) })}
+            >
               {save.isPending ? 'Saving…' : 'Save'}
             </button>
             <button type="button" className={actionButton} onClick={() => setEditing(false)}>
@@ -84,10 +89,9 @@ function Guide({ workspace: w }: { workspace: WorkspaceDetail }) {
   )
 }
 
-/** The workspace's folders, its CLAUDE.md, and removing it. */
-export function SetupPanel({ workspace: w, onRemoved }: { workspace: WorkspaceDetail; onRemoved: () => void }) {
+/** The workspace's folders and its CLAUDE.md. Deleting it lives in Settings. */
+export function SetupPanel({ workspace: w }: { workspace: WorkspaceDetail }) {
   const patch = useCall((p: Record<string, unknown>) => api(`/api/workspaces/${w.id}`, send('PATCH', p)))
-  const remove = useCall(() => api(`/api/workspaces/${w.id}`, send('DELETE')))
   return (
     <div className="space-y-6">
       <section className="space-y-2">
@@ -97,11 +101,6 @@ export function SetupPanel({ workspace: w, onRemoved }: { workspace: WorkspaceDe
         {patch.isError && <p className="text-2xs text-error">{apiError(patch.error)}</p>}
       </section>
       <Guide workspace={w} />
-      <section className="flex items-center gap-3 border-t border-hairline pt-4">
-        <p className="flex-1 text-2xs text-ink-3">Removing the workspace stops its agents and deletes its tasks, notes, agents and inbox. The project folders are not touched.</p>
-        <HoldButton label="Hold to remove" busyLabel="Removing…" busy={remove.isPending} onConfirm={() => remove.mutate(undefined, { onSuccess: onRemoved })} />
-      </section>
-      {remove.isError && <p className="text-2xs text-error">{apiError(remove.error)}</p>}
     </div>
   )
 }
