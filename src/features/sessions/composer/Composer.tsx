@@ -99,6 +99,7 @@ export function Composer({
   selection,
   newSession,
   blocked,
+  agent,
 }: {
   sessionId: string
   cwd?: string
@@ -129,9 +130,12 @@ export function Composer({
   newSession?: boolean
   /** Why sending is not possible yet (no folder picked); shown as the placeholder, and Send stays off. */
   blocked?: string
+  /** A workspace agent's name: the placeholder addresses it, and its permission mode is fixed by its own rules. */
+  agent?: string
 }) {
   const claude = provider === 'claude'
-  const agentName = claude ? 'Claude' : 'Codex'
+  const agentName = agent ?? (claude ? 'Claude' : 'Codex')
+  const modeLock = agent && `Ask, as ${agent}'s rules decide. Change them in Agents.`
   // The draft lives in a store per session, so switching sessions and coming back keeps it.
   const text = useDrafts((s) => s.text[sessionId] ?? '')
   const attachments = useDrafts((s) => s.attachments[sessionId] ?? NO_ATTACHMENTS)
@@ -248,7 +252,8 @@ export function Composer({
     setActive(0)
   }
 
-  const planOn = claude && (hasPlan(text) || mode === 'plan')
+  // Under a locked mode a typed `/plan` is plain text: the policy decides, not the message.
+  const planOn = claude && !modeLock && (hasPlan(text) || mode === 'plan')
   const bypassOn = claude && mode === 'bypassPermissions' && !planOn
   // A real mode change (not a typed `/plan`) sends one comet of the new mode's color around the edge.
   const [sweptMode, setSweptMode] = useState(mode)
@@ -349,12 +354,12 @@ export function Composer({
         resetChat()
         return
       }
-      if (value === '/plan' && !files.length) {
+      if (value === '/plan' && !files.length && !modeLock) {
         reset()
         onSetMode('plan')
         return
       }
-      if (hasPlan(value)) {
+      if (hasPlan(value) && !modeLock) {
         value = stripPlan(value)
         permissionMode = 'plan'
       }
@@ -587,6 +592,7 @@ export function Composer({
             {(claude || newSession) && (
               <ModeMenu
                 mode={mode}
+                locked={modeLock}
                 planned={planOn && mode !== 'plan'}
                 afterPlan={afterPlan}
                 busy={busy}

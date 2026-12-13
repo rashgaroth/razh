@@ -1,6 +1,7 @@
 import { statSync } from 'node:fs'
 import type { PermissionMode } from '@anthropic-ai/claude-agent-sdk'
-import { EFFORTS, type Effort } from '../claude/runner'
+import { EFFORTS, type Attachment, type Effort } from '../claude/runner'
+import { SAFE_TYPES } from '../core/images'
 
 /** Checks for what arrives over HTTP and the socket. */
 
@@ -23,4 +24,40 @@ export function isDir(path: string) {
   } catch {
     return false
   }
+}
+
+const MB = 1024 * 1024
+const MAX_ATTACHMENTS = 10
+/** Decoded size limits: the API's own image limit, a sane PDF size, and a cap per message. */
+const MAX_IMAGE = 5 * MB
+const MAX_PDF = 10 * MB
+const MAX_ATTACHED = 24 * MB
+/** Characters in one long paste; well past any log or file worth pasting, short of the payload cap. */
+const MAX_PASTE = 500_000
+const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/
+
+/** Checks attachments sent with a message (socket or HTTP); returns them typed, or undefined when any is invalid. */
+export function validAttachments(v: unknown, provider: Provider): Attachment[] | undefined {
+  if (v === undefined) return []
+  if (!Array.isArray(v) || v.length > MAX_ATTACHMENTS) return undefined
+  let total = 0
+  for (const a of v) {
+    if (typeof a !== 'object' || a === null) return undefined
+    const { kind, name, mediaType, data } = a as Record<string, unknown>
+    if (typeof name !== 'string' || name.length > 255 || typeof data !== 'string') return undefined
+    // A long paste is plain text; images and PDFs are base64.
+    if (kind === 'text') {
+      if (mediaType !== 'text/plain' || data.length > MAX_PASTE) return undefined
+      total += data.length
+      continue
+    }
+    if (!BASE64.test(data)) return undefined
+    const bytes = Math.floor((data.length * 3) / 4)
+    total += bytes
+    if (kind === 'image' && (!SAFE_TYPES.has(mediaType as string) || bytes > MAX_IMAGE)) return undefined
+    // Codex takes images only.
+    if (kind === 'pdf' && (provider !== 'claude' || mediaType !== 'application/pdf' || bytes > MAX_PDF)) return undefined
+    if (kind !== 'image' && kind !== 'pdf') return undefined
+  }
+  return total > MAX_ATTACHED ? undefined : (v as Attachment[])
 }

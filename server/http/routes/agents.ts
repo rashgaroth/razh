@@ -1,9 +1,10 @@
 import { agentQueue, agentSessions, agents, workspaces } from '../../app'
 import { MAX_CONCURRENCY } from '../../agents/queue'
 import { AGENT_TOOLS, DEFAULT_DAILY_TOKENS, PRESETS, type AgentInput } from '../../agents/store'
+import type { Effort } from '../../claude/runner'
 import { broadcast } from '../../events'
 import { body, json, type Route } from '../respond'
-import { MODEL_NAME, UUID } from '../validate'
+import { isClaudeEffort, MODEL_NAME, UUID, validAttachments } from '../validate'
 
 /** Agent definitions of a workspace, and the queue that runs their tasks (concurrency, pause, kill all). */
 
@@ -45,7 +46,12 @@ export const agentRoutes: Route = async (req, url) => {
       const raw = await body<{ action?: unknown; concurrency?: unknown }>(req)
       if (raw?.action === 'kill') agentQueue.killAll()
       else if (raw?.action === 'resume') agentQueue.resume()
-      else if (raw?.action === 'concurrency' && Number.isInteger(raw.concurrency) && (raw.concurrency as number) >= 1 && (raw.concurrency as number) <= MAX_CONCURRENCY)
+      else if (
+        raw?.action === 'concurrency' &&
+        Number.isInteger(raw.concurrency) &&
+        (raw.concurrency as number) >= 1 &&
+        (raw.concurrency as number) <= MAX_CONCURRENCY
+      )
         agentQueue.setConcurrency(raw.concurrency as number)
       else return json({ error: 'Invalid queue action.' }, 400)
       broadcast({ type: 'queue' })
@@ -90,11 +96,17 @@ export const agentRoutes: Route = async (req, url) => {
   // Opens the agent's direct chat with a first message; later messages go through the session socket like any chat.
   if (m[2]) {
     if (method !== 'POST') return undefined
-    const raw = await body<{ text?: unknown }>(req)
+    const raw = await body<{ text?: unknown; attachments?: unknown; model?: unknown; effort?: unknown }>(req)
     const text = typeof raw?.text === 'string' ? raw.text.trim() : ''
-    if (!text || text.length > MAX_CHAT) return json({ error: `A message is 1 to ${MAX_CHAT.toLocaleString('en')} characters.` }, 400)
+    const attachments = validAttachments(raw?.attachments, 'claude')
+    if (!attachments) return json({ error: 'Attachments are too large or not an image, PDF or pasted text.' }, 400)
+    if ((!text && !attachments.length) || text.length > MAX_CHAT) return json({ error: `A message is 1 to ${MAX_CHAT.toLocaleString('en')} characters.` }, 400)
+    const { model, effort } = raw ?? {}
+    if (model !== undefined && (typeof model !== 'string' || !MODEL_NAME.test(model))) return json({ error: 'Invalid model.' }, 400)
+    if (effort !== undefined && effort !== '' && !isClaudeEffort(effort)) return json({ error: 'Invalid effort.' }, 400)
     try {
-      return json({ sessionId: await agentSessions.start(agent.id, text) })
+      const sessionId = await agentSessions.start(agent.id, text, { attachments, model, effort: (effort || undefined) as Effort | undefined })
+      return json({ sessionId })
     } catch (err) {
       return json({ error: err instanceof Error ? err.message : 'Could not start the chat.' }, 409)
     }

@@ -1,4 +1,4 @@
-import type { AgentRun, SendOptions, ServerEvent } from '../claude/runner'
+import type { AgentRun, Attachment, Effort, SendOptions, ServerEvent } from '../claude/runner'
 import type { WorkspaceStore } from '../workspace/store'
 import { agentRun } from './brief'
 import type { Agent, AgentStore } from './store'
@@ -9,7 +9,11 @@ import type { Agent, AgentStore } from './store'
  * (the queue, the chat composer, a reply typed into a task's chat) runs it
  * with the agent's tools, folders and policy, never as a plain chat.
  */
-export function createAgentSessions({ workspaces, agents, send }: {
+export function createAgentSessions({
+  workspaces,
+  agents,
+  send,
+}: {
   workspaces: WorkspaceStore
   agents: AgentStore
   send: (sessionId: string, text: string, opts: SendOptions) => Promise<void>
@@ -45,8 +49,12 @@ export function createAgentSessions({ workspaces, agents, send }: {
       // The agent's current chat continues under the new id, so the Chat tab opens on it.
       if (owner.kind === 'chat' && agents.get(owner.agentId)?.chatSessionId === sessionId) agents.setChat(owner.agentId, event.to)
     },
-    /** Opens the agent's direct chat with its first message; returns the new session id. */
-    async start(agentId: string, text: string) {
+    /**
+     * Opens the agent's direct chat with its first message, which may carry
+     * attachments and a model or effort picked in the composer; returns the
+     * new session id.
+     */
+    async start(agentId: string, text: string, opts: { attachments?: Attachment[]; model?: string; effort?: Effort } = {}) {
       const agent = agents.get(agentId)
       const ws = agent && workspaces.get(agent.workspaceId)
       if (!agent || !ws) throw new Error('No agent with this id.')
@@ -55,7 +63,8 @@ export function createAgentSessions({ workspaces, agents, send }: {
       const dir = workspaces.dir(ws.id)
       agents.own(sessionId, agent.id, 'chat')
       await send(sessionId, text, {
-        newSession: { cwd: dir, model: agent.model, permissionMode: 'default' },
+        attachments: opts.attachments,
+        newSession: { cwd: dir, model: opts.model ?? agent.model, effort: opts.effort, permissionMode: 'default' },
         agent: agentRun(agent, ws, dir, 'chat'),
       })
       agents.setChat(agentId, sessionId)

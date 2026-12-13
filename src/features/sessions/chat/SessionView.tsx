@@ -272,6 +272,7 @@ export function SessionView({
   contextWindow,
   headerEnd,
   onOpenSession,
+  agent,
 }: {
   session?: SessionRow
   timeline: Timeline
@@ -281,6 +282,8 @@ export function SessionView({
   contextWindow?: ContextWindow
   headerEnd?: ReactNode
   onOpenSession?: (sessionId: string) => void
+  /** The workspace agent this session belongs to, by name; its composer keeps the agent's mode. */
+  agent?: string
 }) {
   // When the list (and so `session`) was last fetched: the clock the status dot judges freshness by.
   const queryClient = useQueryClient()
@@ -657,6 +660,7 @@ export function SessionView({
         mode={live.mode ?? getPending(session.sessionId)?.permissionMode}
         liveElsewhere={liveElsewhere}
         canCompact={rows.length > 0}
+        agent={agent}
         onSend={(text, opts) => {
           stick.current = true
           // A session opened by Clear is created by its first message.

@@ -43,7 +43,9 @@ const panel = { initial: { opacity: 0, filter: 'blur(2px)' }, animate: { opacity
  * is approved (`afterPlan`), so Plan and Bypass work together; leaving plan
  * now is its own item. Bypass asks first, in the menu itself: turning it on
  * may restart the session's run. `busy` is a turn in progress, which a
- * restart would cut off.
+ * restart would cut off. `locked` is why the mode cannot change here (a
+ * workspace agent runs under its own policy): the control shows the mode and
+ * the reason, and opens no menu.
  */
 export function ModeMenu({
   mode = 'default',
@@ -52,8 +54,10 @@ export function ModeMenu({
   busy,
   onChange,
   onAfterPlan,
+  locked,
 }: {
   mode?: PermissionMode
+  locked?: string
   planned?: boolean
   afterPlan?: PermissionMode
   busy: boolean
@@ -71,12 +75,12 @@ export function ModeMenu({
   // A mode the app only shows (auto, dontAsk) reads as its name, with the Ask look.
   const shown = planLook ? 'plan' : mode in LOOK ? (mode as keyof typeof LOOK) : 'default'
   const { Icon, tone } = LOOK[shown]
-  const label = inPlan ? `Plan, then ${nameOf(value)}` : planned ? `Plan for this message, then ${nameOf(mode)}` : nameOf(mode)
+  const label = locked ?? (inPlan ? `Plan, then ${nameOf(value)}` : planned ? `Plan for this message, then ${nameOf(mode)}` : nameOf(mode))
   const bypass = !planLook && mode === 'bypassPermissions'
 
   return (
     <DropdownMenu
-      open={open}
+      open={open && !locked}
       onOpenChange={(o) => {
         setOpen(o)
         if (!o) setConfirming(false)

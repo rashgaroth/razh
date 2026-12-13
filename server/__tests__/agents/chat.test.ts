@@ -26,8 +26,12 @@ test("a direct chat starts with the agent's reach, and the agent's chat and task
   expect(sessions.runFor('some-other-session')).toBeUndefined()
 
   // A new chat replaces the agent's current one; the old one keeps the agent's reach, and so does a /clear.
-  const second = await sessions.start(agent.id, 'Another question')
+  // The first message carries the composer's attachments and pick; the agent's policy still sets the mode.
+  const image = { kind: 'image' as const, name: 'Image #1', mediaType: 'image/png', data: 'iVBORw0KGgo=' }
+  const second = await sessions.start(agent.id, 'Another question', { attachments: [image], model: 'opus', effort: 'high' })
   expect(f.agents.get(agent.id)?.chatSessionId).toBe(second)
+  expect(sent[1]?.opts.attachments).toEqual([image])
+  expect(sent[1]?.opts.newSession).toMatchObject({ model: 'opus', effort: 'high', permissionMode: 'default' })
   expect(sessions.runFor(chat)?.tools).toEqual(['Read', 'Edit'])
   sessions.observe(chat, { type: 'moved', sessionId: chat, to: 'cleared' })
   expect(sessions.runFor('cleared')?.append).toContain('talking with you directly')
