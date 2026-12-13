@@ -1,6 +1,8 @@
 import {
   getSessionInfo,
   query,
+  type HookInput,
+  type HookJSONOutput,
   type McpSdkServerConfigWithInstance,
   type PermissionMode,
   type PermissionResult,
@@ -190,12 +192,21 @@ const VIEWER_HINT = [
 const IDLE_MS = 60 * 60_000
 
 /**
- * The only mode an agent's run takes, whatever is picked. The others let some
- * tool calls skip `canUseTool` (Bypass all of them, Accept edits any edit in
- * its folders) and with it the agent policy, and Plan would never end: an
- * agent has no ExitPlanMode.
+ * The mode an agent's run takes for the one picked. Any mode but Plan: Plan
+ * would never end, since an agent has no ExitPlanMode, so it runs as Ask. The
+ * modes that skip `canUseTool` (Accept edits, Bypass) skip only its asking:
+ * what the agent policy denies is denied in a PreToolUse hook, which runs for
+ * every call in every mode.
  */
-const agentMode = (): PermissionMode => 'default'
+const agentMode = (picked: PermissionMode): PermissionMode => (picked === 'plan' ? 'default' : picked)
+
+/** The PreToolUse answer for an agent's tool call: a deny when its policy denies, else nothing, so the mode decides. */
+export function agentGate(agent: AgentRun | undefined, hook: HookInput): HookJSONOutput {
+  if (!agent || hook.hook_event_name !== 'PreToolUse') return {}
+  const verdict = agent.judge(hook.tool_name, (hook.tool_input ?? {}) as Record<string, unknown>)
+  if (verdict.behavior !== 'deny') return {}
+  return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: verdict.message } }
+}
 
 const PERMISSION_MODES: readonly string[] = ['default', 'acceptEdits', 'plan', 'bypassPermissions', 'dontAsk', 'auto']
 
@@ -424,10 +435,10 @@ export function createRunner(
     const input = pushQueue<SDKUserMessage>()
     const pending = new Map<string, Pending>()
     const { sessionId, agent } = opts
-    if (agent) opts = { ...opts, permissionMode: agentMode() }
+    if (agent) opts = { ...opts, permissionMode: agentMode(opts.permissionMode) }
     noteMode(sessionId, modes.get(sessionId), opts.permissionMode)
-    // Launched with the flag when Bypass is the mode now or the one plan mode returns to; never for an agent.
-    const canBypass = !agent && (opts.permissionMode === 'bypassPermissions' || afterPlan.get(sessionId) === 'bypassPermissions')
+    // Launched with the flag when Bypass is the mode now or the one plan mode returns to.
+    const canBypass = opts.permissionMode === 'bypassPermissions' || afterPlan.get(sessionId) === 'bypassPermissions'
     const mcpServers = !opts.scheduled && !agent && tools ? tools(sessionId, opts.cwd) : undefined
 
     const q = query({
@@ -450,6 +461,8 @@ export function createRunner(
           strictMcpConfig: true,
           settings: { disableClaudeAiConnectors: true },
           maxTurns: agent.maxTurns,
+          // The policy's denials hold in every mode; Bypass and Accept edits only stop it from asking.
+          hooks: { PreToolUse: [{ hooks: [async (hook: HookInput) => agentGate(run.agent, hook)] }] },
         }),
         ...(opts.resume ? { resume: sessionId } : { sessionId }),
         canUseTool: (toolName, toolInput, { signal, suggestions, title, description: asked }) => {
@@ -463,7 +476,7 @@ export function createRunner(
           }
           // Plan mode asks for every tool. Planning on the way back to Bypass keeps Bypass's promise for everything but
           // edits (plan mode changes nothing), the plan approval and questions, which still come to the user.
-          // An agent's "ask" always reaches Dwi.
+          // An agent's "ask" reaches Dwi in any mode that asks.
           if (
             !run.agent &&
             run.mode === 'plan' &&
@@ -595,7 +608,7 @@ export function createRunner(
   }
 
   async function applyMode(sessionId: string, run: Run, picked: PermissionMode) {
-    const mode = run.agent ? agentMode() : picked
+    const mode = run.agent ? agentMode(picked) : picked
     if (run.mode === mode) return
     await run.q.setPermissionMode(mode)
     noteMode(sessionId, run.mode, mode)
@@ -621,7 +634,7 @@ export function createRunner(
     const run = runs.get(sessionId)
     const current = run?.mode ?? modes.get(sessionId) ?? 'default'
     // The CLI takes Bypass only when launched with it: a run without the flag ends, and the next message resumes in the right mode.
-    const restart = mode === 'bypassPermissions' && run && !run.canBypass && !run.agent
+    const restart = mode === 'bypassPermissions' && run && !run.canBypass
     if (restart && (run.status === 'running' || run.status === 'waiting')) throw new Error('Bypass can be turned on once this turn ends.')
 
     if (opts.afterPlan) {

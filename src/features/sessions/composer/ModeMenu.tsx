@@ -43,9 +43,7 @@ const panel = { initial: { opacity: 0, filter: 'blur(2px)' }, animate: { opacity
  * is approved (`afterPlan`), so Plan and Bypass work together; leaving plan
  * now is its own item. Bypass asks first, in the menu itself: turning it on
  * may restart the session's run. `busy` is a turn in progress, which a
- * restart would cut off. `locked` is why the mode cannot change here (a
- * workspace agent runs under its own policy): the menu still opens, says why,
- * and keeps every other mode off.
+ * restart would cut off.
  */
 export function ModeMenu({
   mode = 'default',
@@ -54,10 +52,8 @@ export function ModeMenu({
   busy,
   onChange,
   onAfterPlan,
-  locked,
 }: {
   mode?: PermissionMode
-  locked?: string
   planned?: boolean
   afterPlan?: PermissionMode
   busy: boolean
@@ -162,7 +158,7 @@ export function ModeMenu({
           ) : (
             <motion.div key="list" {...panel}>
               <DropdownMenuLabel className="px-2 pt-1 pb-1.5 text-2xs font-medium text-ink-3">
-                {locked ?? (inPlan ? 'Plan mode is on. Once you approve the plan:' : planned ? 'This message plans first, then:' : 'Permissions')}
+                {inPlan ? 'Plan mode is on. Once you approve the plan:' : planned ? 'This message plans first, then:' : 'Permissions'}
               </DropdownMenuLabel>
               {/* Radix still calls onValueChange when a radio item's select is prevented, so Bypass is turned on
                   only by the confirm item below, never by picking its row. */}
@@ -174,14 +170,12 @@ export function ModeMenu({
               <Primitive.RadioItem
                 key={m.value}
                 value={m.value}
-                disabled={!!locked && m.value !== value}
                 // Bypass is confirmed first; preventing the select keeps the menu open (the group ignores the value).
                 onSelect={m.value === 'bypassPermissions' && value !== 'bypassPermissions' ? (e) => (e.preventDefault(), setConfirming(true)) : undefined}
                 className={cn(
                   'flex cursor-default items-start gap-2.5 rounded-md px-2 py-1.5 outline-none select-none',
                   'transition-colors duration-100 focus:bg-paper-2 data-[state=checked]:bg-paper-2',
                   m.danger && 'focus:bg-error/8 data-[state=checked]:bg-error/10',
-                  'data-[disabled]:opacity-45',
                 )}
               >
                 <look.Icon className={cn('mt-px size-3.5 shrink-0', look.tone)} aria-hidden />

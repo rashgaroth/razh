@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
 import IconAgent from '~icons/solar/cpu-bolt-bold-duotone'
 import IconBack from '~icons/solar/arrow-left-linear'
 import { EmptyState } from '@/components/EmptyState'
@@ -8,7 +9,7 @@ import { Composer } from '@/features/sessions/composer/Composer'
 import { useDrafts } from '@/features/sessions/composer/drafts'
 import { ContextRing } from '@/features/sessions/support/ContextRing'
 import { useSessionContext } from '@/features/sessions/support/useSessionContext'
-import type { Attached } from '@/features/sessions/useLiveSession'
+import type { AppMode, Attached } from '@/features/sessions/useLiveSession'
 import { useSessionTimeline } from '@/features/sessions/useSessionTimeline'
 import { api, apiError } from '@/lib/api'
 import { projectName } from '@/lib/format'
@@ -63,7 +64,8 @@ function sessionRow(sessionId: string, sessions: SessionRow[] | undefined, ws: W
 function FirstMessage({ agent, cwd, onStarted, onConfigure }: { agent: Agent; cwd: string; onStarted: (sessionId: string) => void; onConfigure: () => void }) {
   // The draft is kept per agent until the chat starts.
   const draftId = `agent-chat:${agent.id}`
-  const start = useCall((m: { text: string; attachments: Attached[]; model?: string; effort?: string }) =>
+  const [mode, setMode] = useState<AppMode>('default')
+  const start = useCall((m: { text: string; attachments: Attached[]; permissionMode: AppMode; model?: string; effort?: string }) =>
     api<{ sessionId: string }>(
       `/api/agents/${agent.id}/chat`,
       send('POST', { ...m, attachments: m.attachments.map(({ kind, name, mediaType, data }) => ({ kind, name, mediaType, data })) }),
@@ -93,7 +95,10 @@ function FirstMessage({ agent, cwd, onStarted, onConfigure }: { agent: Agent; cw
           <h2 className="text-lg font-semibold">Chat with {agent.name}</h2>
           <p className="text-xs text-ink-2">{agent.role || 'No role yet.'}</p>
           <p className="text-2xs text-ink-3">
-            {reach}. Merging and deploying still come to you.{' '}
+            {reach}.{' '}
+            {mode === 'bypassPermissions'
+              ? 'In Bypass it merges and deploys without asking; its folders and tools still hold.'
+              : 'Merging and deploying still come to you.'}{' '}
             <button type="button" onClick={onConfigure} className="underline underline-offset-2 hover:text-ink">
               Change
             </button>
@@ -105,7 +110,7 @@ function FirstMessage({ agent, cwd, onStarted, onConfigure }: { agent: Agent; cw
             cwd={cwd}
             provider="claude"
             status="idle"
-            mode="default"
+            mode={mode}
             agent={agent.name}
             liveElsewhere={false}
             canCompact={false}
@@ -115,7 +120,7 @@ function FirstMessage({ agent, cwd, onStarted, onConfigure }: { agent: Agent; cw
             onSend={(text, opts) => {
               const attachments = opts.attachments ?? []
               start.mutate(
-                { text, attachments, model: opts.model, effort: opts.effort },
+                { text, attachments, permissionMode: mode, model: opts.model, effort: opts.effort },
                 {
                   onSuccess: (r) => onStarted(r.sessionId),
                   // The composer cleared on send; put the message back so nothing is lost.
@@ -126,8 +131,8 @@ function FirstMessage({ agent, cwd, onStarted, onConfigure }: { agent: Agent; cw
                 },
               )
             }}
-            onSetMode={() => {}}
-            onSetAfterPlan={() => {}}
+            onSetMode={setMode}
+            onSetAfterPlan={setMode}
             onInterrupt={() => {}}
           />
         </div>

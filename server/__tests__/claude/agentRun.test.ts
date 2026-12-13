@@ -58,16 +58,24 @@ test('an agent run gets only its tools and folders, and its policy decides befor
   expect(events.some((e) => e.type === 'status' && (e as { status?: string }).status === 'waiting')).toBe(true)
 })
 
-test('an agent run never takes a mode that skips its policy', async () => {
+test('an agent run takes the picked mode, and its policy still denies in Bypass', async () => {
   const runner = createRunner(() => {}, join(mkdtempSync(join(tmpdir(), 'razh-agent-')), 'modes.json'))
-  const reach = { tools: ['Read'], writable: [], readable: ['/ws'], cwd: '/ws' }
+  const reach = { tools: ['Read', 'Edit', 'Bash'], writable: ['/work/web'], readable: ['/work/web', '/ws'], cwd: '/ws' }
   await runner.send('22222222-2222-4222-8222-222222222222', 'Hi', {
     newSession: { cwd: '/ws', permissionMode: 'bypassPermissions' },
-    agent: { tools: ['Read'], dirs: [], append: '', maxTurns: 5, judge: (t, i) => judge(t, i, reach) },
+    agent: { tools: ['Read', 'Edit', 'Bash'], dirs: ['/work/web'], append: '', maxTurns: 5, judge: (t, i) => judge(t, i, reach) },
   })
-  expect(options).toMatchObject({ permissionMode: 'default', allowDangerouslySkipPermissions: false })
-  // Plan, with Bypass to return to, would let every "ask" through; an agent stays in Default.
-  await runner.setMode('22222222-2222-4222-8222-222222222222', 'plan')
+  expect(options).toMatchObject({ permissionMode: 'bypassPermissions', allowDangerouslySkipPermissions: true })
+
+  // Bypass skips canUseTool, so the PreToolUse hook is what holds the policy's denials; an "ask" passes on to the mode.
+  const gate = (tool_name: string, tool_input: Record<string, unknown>) =>
+    options.hooks.PreToolUse[0].hooks[0]({ hook_event_name: 'PreToolUse', tool_name, tool_input }, undefined, { signal: new AbortController().signal })
+  expect(await gate('Write', { file_path: '/etc/hosts' })).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny' } })
+  expect(await gate('WebSearch', { query: 'x' })).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny' } })
+  expect(await gate('Edit', { file_path: '/work/web/a.ts' })).toEqual({})
+  expect(await gate('Bash', { command: 'gh pr merge 3' })).toEqual({})
+
+  // Plan would never end (an agent has no ExitPlanMode), so it runs as Ask.
   await runner.send('33333333-3333-4333-8333-333333333333', 'Hi', {
     newSession: { cwd: '/ws', permissionMode: 'plan' },
     agent: { tools: ['Bash'], dirs: [], append: '', maxTurns: 5, judge: () => ({ behavior: 'ask', reason: 'Merging needs your approval.' }) },
@@ -82,7 +90,8 @@ test("a session an agent owns that the browser starts afresh (Reset) still runs 
     id === '44444444-4444-4444-8444-444444444444' ? run : undefined,
   )
   await runner.send('44444444-4444-4444-8444-444444444444', 'Again', { newSession: { cwd: '/ws', permissionMode: 'bypassPermissions' } })
-  expect(options).toMatchObject({ tools: ['Read', 'TodoWrite'], permissionMode: 'default', allowDangerouslySkipPermissions: false })
+  expect(options).toMatchObject({ tools: ['Read', 'TodoWrite'], permissionMode: 'bypassPermissions' })
+  expect(options.hooks.PreToolUse).toHaveLength(1)
 })
 
 test('a live agent run picks up its narrowed reach on the next send', async () => {

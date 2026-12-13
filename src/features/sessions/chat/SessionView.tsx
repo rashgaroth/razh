@@ -282,7 +282,7 @@ export function SessionView({
   contextWindow?: ContextWindow
   headerEnd?: ReactNode
   onOpenSession?: (sessionId: string) => void
-  /** The workspace agent this session belongs to, by name; its composer keeps the agent's mode. */
+  /** The workspace agent this session belongs to, by name, for its composer. */
   agent?: string
 }) {
   // When the list (and so `session`) was last fetched: the clock the status dot judges freshness by.

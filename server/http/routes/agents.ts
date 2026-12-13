@@ -1,10 +1,11 @@
+import type { PermissionMode } from '@anthropic-ai/claude-agent-sdk'
 import { agentQueue, agentSessions, agents, workspaces } from '../../app'
 import { MAX_CONCURRENCY } from '../../agents/queue'
 import { AGENT_TOOLS, DEFAULT_DAILY_TOKENS, PRESETS, type AgentInput } from '../../agents/store'
 import type { Effort } from '../../claude/runner'
 import { broadcast } from '../../events'
 import { body, json, type Route } from '../respond'
-import { isClaudeEffort, MODEL_NAME, UUID, validAttachments } from '../validate'
+import { isClaudeEffort, MODEL_NAME, MODES, UUID, validAttachments } from '../validate'
 
 /** Agent definitions of a workspace, and the queue that runs their tasks (concurrency, pause, kill all). */
 
@@ -96,16 +97,22 @@ export const agentRoutes: Route = async (req, url) => {
   // Opens the agent's direct chat with a first message; later messages go through the session socket like any chat.
   if (m[2]) {
     if (method !== 'POST') return undefined
-    const raw = await body<{ text?: unknown; attachments?: unknown; model?: unknown; effort?: unknown }>(req)
+    const raw = await body<{ text?: unknown; attachments?: unknown; permissionMode?: unknown; model?: unknown; effort?: unknown }>(req)
     const text = typeof raw?.text === 'string' ? raw.text.trim() : ''
     const attachments = validAttachments(raw?.attachments, 'claude')
     if (!attachments) return json({ error: 'Attachments are too large or not an image, PDF or pasted text.' }, 400)
     if ((!text && !attachments.length) || text.length > MAX_CHAT) return json({ error: `A message is 1 to ${MAX_CHAT.toLocaleString('en')} characters.` }, 400)
-    const { model, effort } = raw ?? {}
+    const { permissionMode, model, effort } = raw ?? {}
+    if (permissionMode !== undefined && !MODES.includes(permissionMode as PermissionMode)) return json({ error: 'Invalid permission mode.' }, 400)
     if (model !== undefined && (typeof model !== 'string' || !MODEL_NAME.test(model))) return json({ error: 'Invalid model.' }, 400)
     if (effort !== undefined && effort !== '' && !isClaudeEffort(effort)) return json({ error: 'Invalid effort.' }, 400)
     try {
-      const sessionId = await agentSessions.start(agent.id, text, { attachments, model, effort: (effort || undefined) as Effort | undefined })
+      const sessionId = await agentSessions.start(agent.id, text, {
+        attachments,
+        permissionMode: permissionMode as PermissionMode | undefined,
+        model,
+        effort: (effort || undefined) as Effort | undefined,
+      })
       return json({ sessionId })
     } catch (err) {
       return json({ error: err instanceof Error ? err.message : 'Could not start the chat.' }, 409)

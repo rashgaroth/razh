@@ -1,3 +1,4 @@
+import type { PermissionMode } from '@anthropic-ai/claude-agent-sdk'
 import type { AgentRun, Attachment, Effort, SendOptions, ServerEvent } from '../claude/runner'
 import type { WorkspaceStore } from '../workspace/store'
 import { agentRun } from './brief'
@@ -51,10 +52,10 @@ export function createAgentSessions({
     },
     /**
      * Opens the agent's direct chat with its first message, which may carry
-     * attachments and a model or effort picked in the composer; returns the
-     * new session id.
+     * attachments and the mode, model or effort picked in the composer;
+     * returns the new session id.
      */
-    async start(agentId: string, text: string, opts: { attachments?: Attachment[]; model?: string; effort?: Effort } = {}) {
+    async start(agentId: string, text: string, opts: { attachments?: Attachment[]; permissionMode?: PermissionMode; model?: string; effort?: Effort } = {}) {
       const agent = agents.get(agentId)
       const ws = agent && workspaces.get(agent.workspaceId)
       if (!agent || !ws) throw new Error('No agent with this id.')
@@ -64,7 +65,7 @@ export function createAgentSessions({
       agents.own(sessionId, agent.id, 'chat')
       await send(sessionId, text, {
         attachments: opts.attachments,
-        newSession: { cwd: dir, model: opts.model ?? agent.model, effort: opts.effort, permissionMode: 'default' },
+        newSession: { cwd: dir, model: opts.model ?? agent.model, effort: opts.effort, permissionMode: opts.permissionMode ?? 'default' },
         agent: agentRun(agent, ws, dir, 'chat'),
       })
       agents.setChat(agentId, sessionId)
