@@ -7,12 +7,12 @@ import { fixture } from './fixture'
 test('a workspace keeps its folders, groups and CLAUDE.md, and removing it removes its folder', () => {
   const { workspaces, ws, changes } = fixture()
   expect(workspaces.list().map((w) => w.name)).toEqual(['Zeta'])
-  expect(ws).toMatchObject({ guideState: 'none', autoRun: false, groups: ['123@g.us'] })
+  expect(ws).toMatchObject({ guideState: 'none', autoRun: false, groups: ['123@g.us'], permissionMode: 'default' })
   expect(existsSync(workspaces.dir(ws.id))).toBe(true)
   expect(workspaces.byGroup('123@g.us').map((w) => w.id)).toEqual([ws.id])
 
-  workspaces.update(ws.id, { autoRun: true, name: 'Zeta Wedding' })
-  expect(workspaces.get(ws.id)).toMatchObject({ autoRun: true, name: 'Zeta Wedding' })
+  workspaces.update(ws.id, { autoRun: true, name: 'Zeta Wedding', permissionMode: 'bypassPermissions' })
+  expect(workspaces.get(ws.id)).toMatchObject({ autoRun: true, name: 'Zeta Wedding', permissionMode: 'bypassPermissions' })
   expect(workspaces.readGuide(ws.id)).toBe('')
   workspaces.setGuideState(ws.id, 'generating')
   workspaces.writeGuide(ws.id, '# Zeta\n')

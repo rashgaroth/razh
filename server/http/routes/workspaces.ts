@@ -1,7 +1,7 @@
 import { agentQueue, agents, guides, inbox, items, pipeline, simulatedInbox, workspaces } from '../../app'
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES, MAX_TEXT } from '../../inbox/store'
 import { DWI } from '../../workspace/items'
-import { MAX_FOLDERS, type Workspace, type WorkspaceInput } from '../../workspace/store'
+import { AGENT_MODES, MAX_FOLDERS, type AgentMode, type Workspace, type WorkspaceInput } from '../../workspace/store'
 import { body, json, type Route } from '../respond'
 import { isDir, UUID } from '../validate'
 
@@ -13,7 +13,7 @@ const MAX_GUIDE = 100_000
 
 /** Why a workspace patch cannot be saved, or null. Folders are absolute, existing, distinct, one to three. */
 export function workspaceError(p: Partial<Record<keyof WorkspaceInput, unknown>>): string | null {
-  const { name, description, icon, folders, groups, autoRun } = p
+  const { name, description, icon, folders, groups, autoRun, permissionMode } = p
   if (name !== undefined && (typeof name !== 'string' || !name.trim() || name.length > MAX_NAME)) return `A name is 1 to ${MAX_NAME} characters.`
   if (description !== undefined && (typeof description !== 'string' || description.length > MAX_DESCRIPTION))
     return `A description is at most ${MAX_DESCRIPTION} characters.`
@@ -26,12 +26,14 @@ export function workspaceError(p: Partial<Record<keyof WorkspaceInput, unknown>>
   if (groups !== undefined && (!Array.isArray(groups) || groups.length > 20 || groups.some((g) => typeof g !== 'string' || !/^[\w.@-]{1,80}$/.test(g))))
     return 'Invalid WhatsApp groups.'
   if (autoRun !== undefined && typeof autoRun !== 'boolean') return 'Invalid auto-run flag.'
+  if (permissionMode !== undefined && !AGENT_MODES.includes(permissionMode as AgentMode)) return 'Invalid permission mode.'
   return null
 }
 
 const pick = (raw: Record<string, unknown>) => {
   const out: Partial<WorkspaceInput> = {}
-  for (const k of ['name', 'description', 'icon', 'folders', 'groups', 'autoRun'] as const) if (k in raw) (out as Record<string, unknown>)[k] = raw[k]
+  for (const k of ['name', 'description', 'icon', 'folders', 'groups', 'autoRun', 'permissionMode'] as const)
+    if (k in raw) (out as Record<string, unknown>)[k] = raw[k]
   if (typeof out.name === 'string') out.name = out.name.trim()
   if (typeof out.description === 'string') out.description = out.description.trim().replace(/\s+/g, ' ')
   return out

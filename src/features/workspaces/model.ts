@@ -7,6 +7,9 @@ import { listenApp } from '@/lib/ws'
 
 export type GuideState = 'none' | 'generating' | 'ready' | 'error'
 
+/** The permission modes an agent session starts in: Ask, Auto-edit or Bypass. */
+export type AgentMode = 'default' | 'acceptEdits' | 'bypassPermissions'
+
 export type Workspace = {
   id: string
   name: string
@@ -17,6 +20,8 @@ export type Workspace = {
   folders: string[]
   groups: string[]
   autoRun: boolean
+  /** The mode every new chat or task run of its agents starts in. */
+  permissionMode: AgentMode
   guideState: GuideState
   guideError?: string
   createdAt: number

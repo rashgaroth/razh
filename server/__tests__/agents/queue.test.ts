@@ -26,6 +26,14 @@ function setup(opts: { fail?: boolean } = {}) {
   return { ...f, queue, sent, stopped, notes, agent, task }
 }
 
+test("a task run starts in its workspace's permission mode", async () => {
+  const { queue, sent, task, ws, workspaces } = setup()
+  workspaces.update(ws.id, { permissionMode: 'bypassPermissions' })
+  queue.enqueue(task('A').id)
+  await Bun.sleep(0)
+  expect(sent[0]!.opts.newSession?.permissionMode).toBe('bypassPermissions')
+})
+
 test('two tasks run at once by default, the rest wait in line, and a finished run frees its slot', async () => {
   const { queue, sent, stopped, items, task, web, ws, workspaces } = setup()
   const [a, b, c] = [task('A'), task('B'), task('C')]

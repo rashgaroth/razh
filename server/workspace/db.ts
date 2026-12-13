@@ -78,6 +78,7 @@ export function openWorkspaceDb(path = join(APP_DIR, 'workspace.db')) {
   // Columns added after the first release; CREATE TABLE IF NOT EXISTS leaves older files without them.
   addColumn(db, 'workspaces', 'icon', "TEXT NOT NULL DEFAULT 'layers'")
   addColumn(db, 'workspaces', 'description', "TEXT NOT NULL DEFAULT ''")
+  addColumn(db, 'workspaces', 'permission_mode', "TEXT NOT NULL DEFAULT 'default'")
   addColumn(db, 'agents', 'chat_session_id', 'TEXT')
   // Tokens each agent spent, one row per finished turn: a task run again or deleted keeps what it already cost.
   const ledgerIsNew = !db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'agent_usage'").get()

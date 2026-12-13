@@ -32,6 +32,10 @@ test("a direct chat starts with the agent's reach, and the agent's chat and task
   expect(f.agents.get(agent.id)?.chatSessionId).toBe(second)
   expect(sent[1]?.opts.attachments).toEqual([image])
   expect(sent[1]?.opts.newSession).toMatchObject({ model: 'opus', effort: 'high', permissionMode: 'acceptEdits' })
+  // With no mode picked, a chat starts in the workspace's.
+  f.workspaces.update(f.ws.id, { permissionMode: 'bypassPermissions' })
+  await sessions.start(agent.id, 'And another')
+  expect(sent[2]?.opts.newSession?.permissionMode).toBe('bypassPermissions')
   expect(sessions.runFor(chat)?.tools).toEqual(['Read', 'Edit'])
   sessions.observe(chat, { type: 'moved', sessionId: chat, to: 'cleared' })
   expect(sessions.runFor('cleared')?.append).toContain('talking with you directly')

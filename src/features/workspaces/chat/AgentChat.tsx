@@ -61,10 +61,21 @@ function sessionRow(sessionId: string, sessions: SessionRow[] | undefined, ws: W
  * spelled out above it. It is the app's own composer, so files, pasted images,
  * model and effort work as in any chat; the message opens the chat on the server.
  */
-function FirstMessage({ agent, cwd, onStarted, onConfigure }: { agent: Agent; cwd: string; onStarted: (sessionId: string) => void; onConfigure: () => void }) {
+function FirstMessage({
+  agent,
+  ws,
+  onStarted,
+  onConfigure,
+}: {
+  agent: Agent
+  ws: WorkspaceDetail
+  onStarted: (sessionId: string) => void
+  onConfigure: () => void
+}) {
   // The draft is kept per agent until the chat starts.
   const draftId = `agent-chat:${agent.id}`
-  const [mode, setMode] = useState<AppMode>('default')
+  // Starts in the workspace's mode (its Settings); a pick here holds for this chat only.
+  const [mode, setMode] = useState<AppMode>(ws.permissionMode)
   const start = useCall((m: { text: string; attachments: Attached[]; permissionMode: AppMode; model?: string; effort?: string }) =>
     api<{ sessionId: string }>(
       `/api/agents/${agent.id}/chat`,
@@ -107,7 +118,7 @@ function FirstMessage({ agent, cwd, onStarted, onConfigure }: { agent: Agent; cw
         <div className="-mx-6 @max-md:-mx-4">
           <Composer
             sessionId={draftId}
-            cwd={cwd}
+            cwd={ws.dir}
             provider="claude"
             status="idle"
             mode={mode}
@@ -183,7 +194,7 @@ export function AgentChat({
         {id ? (
           <SessionChat key={id} row={sessionRow(id, sessions.data, ws, agent)} agent={agent} />
         ) : (
-          <FirstMessage key={agent.id} agent={agent} cwd={ws.dir} onStarted={onStarted} onConfigure={onConfigure} />
+          <FirstMessage key={agent.id} agent={agent} ws={ws} onStarted={onStarted} onConfigure={onConfigure} />
         )}
       </div>
     </div>

@@ -65,7 +65,7 @@ export function createAgentSessions({
       agents.own(sessionId, agent.id, 'chat')
       await send(sessionId, text, {
         attachments: opts.attachments,
-        newSession: { cwd: dir, model: opts.model ?? agent.model, effort: opts.effort, permissionMode: opts.permissionMode ?? 'default' },
+        newSession: { cwd: dir, model: opts.model ?? agent.model, effort: opts.effort, permissionMode: opts.permissionMode ?? ws.permissionMode },
         agent: agentRun(agent, ws, dir, 'chat'),
       })
       agents.setChat(agentId, sessionId)

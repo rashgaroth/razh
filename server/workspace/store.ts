@@ -17,6 +17,10 @@ export const MAX_FOLDERS = 3
 /** The card icon a workspace gets until one is picked. */
 export const DEFAULT_ICON = 'layers'
 
+/** The permission modes an agent session can start in: Ask, Auto-edit or Bypass. */
+export const AGENT_MODES = ['default', 'acceptEdits', 'bypassPermissions'] as const
+export type AgentMode = (typeof AGENT_MODES)[number]
+
 /** Where the workspace CLAUDE.md stands: never made, being written, written, or failed. */
 export type GuideState = 'none' | 'generating' | 'ready' | 'error'
 
@@ -32,13 +36,15 @@ export type Workspace = {
   groups: string[]
   /** Tasks the inbox gives an agent start on their own; off means they wait for a Run. */
   autoRun: boolean
+  /** The mode every new session of its agents starts in: direct chats and task runs alike. */
+  permissionMode: AgentMode
   guideState: GuideState
   guideError?: string
   createdAt: number
 }
 
 /** What a caller may set. */
-export type WorkspaceInput = Pick<Workspace, 'name' | 'description' | 'icon' | 'folders' | 'groups' | 'autoRun'>
+export type WorkspaceInput = Pick<Workspace, 'name' | 'description' | 'icon' | 'folders' | 'groups' | 'autoRun' | 'permissionMode'>
 
 type Row = {
   id: string
@@ -48,6 +54,7 @@ type Row = {
   folders: string
   groups_json: string
   auto_run: number
+  permission_mode: string
   guide_state: GuideState
   guide_error: string | null
   created_at: number
@@ -61,6 +68,8 @@ const toWorkspace = (r: Row): Workspace => ({
   folders: strings(r.folders),
   groups: strings(r.groups_json),
   autoRun: !!r.auto_run,
+  // Anything else on disk (a hand edit) starts as Ask.
+  permissionMode: AGENT_MODES.includes(r.permission_mode as AgentMode) ? (r.permission_mode as AgentMode) : 'default',
   guideState: r.guide_state,
   guideError: r.guide_error ?? undefined,
   createdAt: r.created_at,
@@ -82,9 +91,11 @@ export function createWorkspaceStore(db: Database, root = join(APP_DIR, 'workspa
     get,
     /** The workspace's own folder: agents' working directory, home of its CLAUDE.md. */
     dir,
-    create(input: Omit<WorkspaceInput, 'description' | 'icon'> & Partial<Pick<WorkspaceInput, 'description' | 'icon'>>) {
+    create(input: Omit<WorkspaceInput, 'description' | 'icon' | 'permissionMode'> & Partial<Pick<WorkspaceInput, 'description' | 'icon' | 'permissionMode'>>) {
       const id = crypto.randomUUID()
-      db.query('INSERT INTO workspaces (id, name, description, icon, folders, groups_json, auto_run, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
+      db.query(
+        'INSERT INTO workspaces (id, name, description, icon, folders, groups_json, auto_run, permission_mode, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      ).run(
         id,
         input.name,
         input.description ?? '',
@@ -92,6 +103,7 @@ export function createWorkspaceStore(db: Database, root = join(APP_DIR, 'workspa
         JSON.stringify(input.folders),
         JSON.stringify(input.groups),
         input.autoRun ? 1 : 0,
+        input.permissionMode ?? 'default',
         Date.now(),
       )
       mkdirSync(dir(id), { recursive: true, mode: 0o700 })
@@ -102,13 +114,14 @@ export function createWorkspaceStore(db: Database, root = join(APP_DIR, 'workspa
       const w = get(id)
       if (!w) throw new Error('No workspace with this id.')
       const next = { ...w, ...patch }
-      db.query('UPDATE workspaces SET name = ?, description = ?, icon = ?, folders = ?, groups_json = ?, auto_run = ? WHERE id = ?').run(
+      db.query('UPDATE workspaces SET name = ?, description = ?, icon = ?, folders = ?, groups_json = ?, auto_run = ?, permission_mode = ? WHERE id = ?').run(
         next.name,
         next.description,
         next.icon,
         JSON.stringify(next.folders),
         JSON.stringify(next.groups),
         next.autoRun ? 1 : 0,
+        next.permissionMode,
         id,
       )
       onChange(id)
@@ -144,7 +157,11 @@ export function createWorkspaceStore(db: Database, root = join(APP_DIR, 'workspa
       onChange(id)
     },
     /** Workspaces listening to a WhatsApp group. */
-    byGroup: (groupId: string) => all.all().map(toWorkspace).filter((w) => w.groups.includes(groupId)),
+    byGroup: (groupId: string) =>
+      all
+        .all()
+        .map(toWorkspace)
+        .filter((w) => w.groups.includes(groupId)),
   }
 }
 

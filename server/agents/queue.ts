@@ -64,7 +64,7 @@ export function createAgentQueue({ workspaces, agents, items, settings, send, st
     items.update(task.id, { status: 'running', sessionId, error: undefined, finishedAt: undefined, costUsd: undefined, tokens: undefined })
     try {
       await send(sessionId, taskPrompt(task, agent, ws, dir), {
-        newSession: { cwd: dir, model: agent.model, permissionMode: 'default' },
+        newSession: { cwd: dir, model: agent.model, permissionMode: ws.permissionMode },
         agent: agentRun(agent, ws, dir),
       })
     } catch (err) {

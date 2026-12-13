@@ -10,9 +10,10 @@ import { IconPicker } from '../IconPicker'
 import { InboxPanel } from '../inbox/InboxPanel'
 import { GROUPS, send, useCall, type WorkspaceDetail as Detail } from '../model'
 import { ItemList } from '../tasks/ItemList'
+import { SettingsPanel } from './SettingsPanel'
 import { SetupPanel } from './SetupPanel'
 
-export type Tab = 'chat' | 'tasks' | 'notes' | 'inbox' | 'agents' | 'setup'
+export type Tab = 'chat' | 'tasks' | 'notes' | 'inbox' | 'agents' | 'setup' | 'settings'
 
 /**
  * Text that looks like text until focused, saved on blur; Enter saves,
@@ -173,6 +174,7 @@ export function WorkspaceDetail({
                 dot: w.guideState === 'error' ? 'error' : undefined,
                 badgeLabel: w.guideState === 'error' ? 'CLAUDE.md failed' : undefined,
               },
+              { value: 'settings', label: 'Settings' },
             ]}
           />
         </div>
@@ -198,6 +200,7 @@ export function WorkspaceDetail({
               {tab === 'agents' && <AgentList workspaceId={w.id} agents={w.agents} folders={w.folders} items={w.items} />}
               {tab === 'inbox' && <InboxPanel workspace={w} />}
               {tab === 'setup' && <SetupPanel workspace={w} onRemoved={onRemoved} />}
+              {tab === 'settings' && <SettingsPanel workspace={w} />}
             </div>
           </div>
         )}
