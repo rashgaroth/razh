@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { actionButton } from '@/components/HoldButton'
+import { Switch } from '@/components/ui/switch'
 import { Segmented } from '@/components/Segmented'
 import { api, apiError } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -12,9 +13,11 @@ const MODES: { value: AgentMode; label: string; hint: string }[] = [
   { value: 'bypassPermissions', label: 'Bypass', hint: 'Nothing asks. Chats and task runs merge, push and deploy on their own.' },
 ]
 
-/** The workspace's settings: for now, the permission mode its agents start every new session in. */
+/** The workspace's settings: the permission mode its agents start every new session in, and whether inbox tasks start on their own. */
 export function SettingsPanel({ workspace: w }: { workspace: WorkspaceDetail }) {
   const patch = useCall((p: { permissionMode: AgentMode }) => api(`/api/workspaces/${w.id}`, send('PATCH', p)))
+  const autoRun = useCall((on: boolean) => api(`/api/workspaces/${w.id}`, send('PATCH', { autoRun: on })))
+  const running = autoRun.variables !== undefined && !autoRun.isError ? autoRun.variables : w.autoRun
   // Bypass reaches unattended task runs too, so it is confirmed here first.
   const [confirming, setConfirming] = useState(false)
   // The pick shows at once; the workspace refetch catches up, and a failed save falls back to what is stored.
@@ -57,6 +60,21 @@ export function SettingsPanel({ workspace: w }: { workspace: WorkspaceDetail }) 
         )}
         <p className="text-2xs text-ink-3">In every mode an agent stays inside its folders and tools. Plan is not offered: an agent cannot leave it.</p>
         {patch.isError && <p className="text-2xs text-error">{apiError(patch.error)}</p>}
+      </section>
+
+      <section className="space-y-2.5 border-t border-hairline pt-6">
+        <h3 className="text-2xs font-medium tracking-wide text-ink-3 uppercase">Inbox</h3>
+        <label className="flex cursor-pointer items-start gap-3">
+          <span className="flex-1 space-y-0.5">
+            <span className="block text-xs font-medium">Start agent tasks on their own</span>
+            <span className="block max-w-[60ch] text-2xs text-ink-3">
+              Off, a task the inbox gives an agent waits for your Run. Messages come from other people, so read a few before turning this on
+              {current === 'bypassPermissions' ? ', and more so with Bypass on' : ''}.
+            </span>
+          </span>
+          <Switch checked={running} onCheckedChange={(on) => autoRun.mutate(on)} aria-label="Start inbox tasks on their own" />
+        </label>
+        {autoRun.isError && <p className="text-2xs text-error">{apiError(autoRun.error)}</p>}
       </section>
     </div>
   )

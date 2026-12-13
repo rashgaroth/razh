@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import IconBack from '~icons/solar/arrow-left-linear'
 import { Segmented } from '@/components/Segmented'
 import { useDraft } from '@/hooks/useDraft'
@@ -7,7 +8,7 @@ import { cn } from '@/lib/utils'
 import { AgentList } from '../agents/AgentList'
 import { ChatTab, type ChatPick } from '../chat/ChatTab'
 import { IconPicker } from '../IconPicker'
-import { InboxPanel } from '../inbox/InboxPanel'
+import { InboxTab } from '../inbox/InboxTab'
 import { GROUPS, send, useCall, type WorkspaceDetail as Detail } from '../model'
 import { ItemList } from '../tasks/ItemList'
 import { SettingsPanel } from './SettingsPanel'
@@ -87,8 +88,9 @@ export function WorkspaceDetail({
   const toSort = w.inbox.filter((m) => m.state === 'pending' || m.state === 'error').length
   const running = w.items.filter((i) => i.status === 'running').length
   const waiting = w.items.filter((i) => i.status === 'waiting').length
-  // A chat open on a narrow pane needs the height: the header keeps only the way back and the name.
-  const compact = tab === 'chat' && pick.open ? '@max-2xl:hidden' : undefined
+  const [inboxOpen, setInboxOpen] = useState(false)
+  // A chat (an agent's, or an inbox one) open on a narrow pane needs the height: the header keeps only the way back and the name.
+  const compact = (tab === 'chat' && pick.open) || (tab === 'inbox' && inboxOpen) ? '@max-2xl:hidden' : undefined
   const openChat = (sessionId: string) => {
     const task = w.items.find((i) => i.sessionId === sessionId)
     onPick({ agentId: task?.assignee ?? undefined, sessionId, open: true })
@@ -183,6 +185,8 @@ export function WorkspaceDetail({
       <div className="min-h-0 flex-1">
         {tab === 'chat' ? (
           <ChatTab ws={w} pick={pick} onPick={onPick} onConfigure={() => onTab('agents')} />
+        ) : tab === 'inbox' ? (
+          <InboxTab workspace={w} open={inboxOpen} onOpenChange={setInboxOpen} onOpen={(item) => onTab(item.kind === 'note' ? 'notes' : 'tasks')} />
         ) : (
           <div className="h-full overflow-y-auto">
             <div className="mx-auto max-w-[80ch] px-6 py-5 @max-md:px-4">
@@ -198,7 +202,6 @@ export function WorkspaceDetail({
                 />
               )}
               {tab === 'agents' && <AgentList workspaceId={w.id} agents={w.agents} folders={w.folders} items={w.items} />}
-              {tab === 'inbox' && <InboxPanel workspace={w} />}
               {tab === 'setup' && <SetupPanel workspace={w} onRemoved={onRemoved} />}
               {tab === 'settings' && <SettingsPanel workspace={w} />}
             </div>

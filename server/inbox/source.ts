@@ -3,7 +3,7 @@ import type { Incoming } from './store'
 /**
  * Where inbox messages come from. A source only delivers messages; which
  * workspace gets one is the pipeline's call. WhatsApp is one source, the
- * simulated one (the page's "Send a test message" and the tests) another.
+ * simulated one (`POST /api/workspaces/:id/inbox`, to try the pipeline without WhatsApp, and the tests) another.
  */
 
 /** Hands one arriving message to the pipeline. */
