@@ -135,7 +135,7 @@ export function Composer({
 }) {
   const claude = provider === 'claude'
   const agentName = agent ?? (claude ? 'Claude' : 'Codex')
-  const modeLock = agent && `Ask, as ${agent}'s rules decide. Change them in Agents.`
+  const modeLock = agent && `${agent} always asks first; its rules in Agents decide what it may do.`
   // The draft lives in a store per session, so switching sessions and coming back keeps it.
   const text = useDrafts((s) => s.text[sessionId] ?? '')
   const attachments = useDrafts((s) => s.attachments[sessionId] ?? NO_ATTACHMENTS)
