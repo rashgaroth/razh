@@ -25,3 +25,13 @@ test('pending sessions survive a reload, and a sent first prompt is never sent a
   // Attachments are never written to storage.
   expect(mem.get('razh:pending')).not.toContain('attachments')
 })
+
+test('a deleted session is forgotten, also after a reload', async () => {
+  const first = await reload(3)
+  first.addPending({ sessionId: 'c', provider: 'claude', cwd: '/z', permissionMode: 'default', prompt: '', createdAt: 3 })
+  first.removePending(['c', 'unknown'])
+  expect(first.getPending('c')).toBeUndefined()
+
+  const second = await reload(4)
+  expect(second.getPending('c')).toBeUndefined()
+})

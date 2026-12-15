@@ -19,7 +19,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { api } from '@/lib/api'
 import { useCommand } from '@/lib/commands'
 import { projectName, timeAgo } from '@/lib/format'
-import { getPending, pendingRow, usePendingSessions } from '../new/pending'
+import { getPending, pendingRow, removePending, usePendingSessions } from '../new/pending'
 import { PROVIDER_LABEL, type Provider, type SessionRow } from '@/lib/types'
 import { isUnread, markRead, markUnread, useSeen } from './unread'
 import { cn } from '@/lib/utils'
@@ -172,6 +172,7 @@ export function SessionList({ selected, onSelect }: { selected?: string; onSelec
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ action, items: rows.map((r) => ({ sessionId: r.sessionId, provider: r.provider })) }),
       })
+      if (action === 'delete') removePending(res.done)
       await queryClient.invalidateQueries({ queryKey: ['sessions'] })
       if (action === 'delete' && selected && res.done.includes(selected)) window.location.replace('#sessions')
       const n = res.done.length

@@ -50,14 +50,23 @@ const sorted = () => [...pending.values()].sort((a, b) => b.createdAt - a.create
 let list: PendingSession[] = sorted()
 const listeners = new Set<() => void>()
 
-export function addPending(p: PendingSession) {
-  pending.set(p.sessionId, { ...p, sent: false })
+function changed() {
   save()
   list = sorted()
   for (const l of listeners) l()
 }
 
-/** Every session opened in this tab that may have no transcript yet, newest first; re-renders when one is added. */
+export function addPending(p: PendingSession) {
+  pending.set(p.sessionId, { ...p, sent: false })
+  changed()
+}
+
+/** Forgets deleted sessions, so the list does not bring them back as rows with no transcript. */
+export function removePending(sessionIds: string[]) {
+  if (sessionIds.map((id) => pending.delete(id)).includes(true)) changed()
+}
+
+/** Every session opened in this tab that may have no transcript yet, newest first; re-renders when one is added or removed. */
 export function usePendingSessions() {
   return useSyncExternalStore(
     (l) => (listeners.add(l), () => void listeners.delete(l)),
