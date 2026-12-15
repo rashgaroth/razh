@@ -2,13 +2,97 @@
 
 # RAZH
 
-A local web app for managing Claude Code and Codex sessions on this Mac: browse and search every session across projects, resume or start one in any folder, drive it from a chat view with inline tool approvals, and see token and cost analytics.
+Claude Code and Codex in one window, on your own Mac.
 
-It runs on your own Claude Code and Codex logins and only listens on `127.0.0.1`. Away from the Mac, use Claude Code Remote Control from the Claude iOS app instead; this app is not meant to be exposed to a network.
+![A workspace chat: you ask the lead agent for a fix, it reads the code, hands the work out and tells you what it needs from you](docs/screenshots/workspace-chat.png)
+
+## Why this exists
+
+I have been writing software long enough to stop putting up with tools that make me do the coordinating.
+
+The Claude Code terminal is fine for one task in one folder. My days are not one task in one folder. A few products, a few repositories each, bug reports landing in WhatsApp groups, a review here, a migration there. Ten terminal tabs coordinate nothing. I was the coordinator, by hand, and not a good one.
+
+The official Claude app did not fix that. It is another window with its own opinion of how I should work, and it does not know Codex exists, which I use every day as well. Two agents, three tools, and no single place that showed all of it.
+
+So I built one. RAZH reads the same sessions the CLIs write, drives both agents from one chat view, and adds what I kept missing: workspaces with their own agents, an inbox that turns WhatsApp messages into tasks, git without leaving the chat, schedules, and a running bill.
+
+I built it for me, for the way I work, on my Mac. If it fits how you work, use it. If it does not, that is fine; it is not going to turn into something else. Bug reports with steps to reproduce are welcome. Requests to make it a SaaS, a team product or a cross-platform app are not.
+
+Not affiliated with Anthropic or OpenAI. It runs on your own Claude Code and Codex logins and only listens on `127.0.0.1`.
+
+## What it does
+
+### One list for every session
+
+Every Claude Code and Codex session on the Mac, grouped by project, searchable, resumable. They are the same sessions the CLIs use: one started here resumes with `claude --resume <id>`, and the other way round. A session still open in a terminal stays read-only until you take it over.
+
+![The session list with Claude and Codex sessions side by side, a Codex run open in the chat, and its code changes in the context panel](docs/screenshots/session-codex.png)
+
+A chat view drives the session: tool approvals, plans and questions show up inline as cards, and a context panel beside it holds the to-dos left for you, background shells, the plan, loaded skills, thinking and the files changed. Claude and Codex models sit in the same picker, so starting either is the same move.
+
+![The new session composer with Claude Code and Codex models in one menu](docs/screenshots/new-session.png)
+
+### Workspaces: a product, its repositories, and a small team
+
+A workspace is one product: up to three project folders (an API and a web app, say), the agents that work on them, their tasks and notes, and an inbox. Making one has Claude read the folders and write the workspace's `CLAUDE.md`, so every agent starts with the same picture.
+
+An agent is a role, a prompt, a set of tools, the folders it may change, a model and a daily token budget. Talk to one and it acts as the lead: it reads the code, hands tasks to itself or the others, follows them, and reports back in plain sentences. Tool calls and logs stay out of that chat. Each task runs in its own git worktree on an `agent/…` branch, so two agents never fight over a checkout.
+
+Agents do not get free rein. Every tool call goes through a policy first: they read the workspace folders and write only their own; branches, commits and pull requests go ahead; merges, pushes to anything but `agent/…`, deploys, `git config` and anything the policy cannot read wait for you as an approval card.
+
+![A task run stopped on an approval card: git config needs your approval](docs/screenshots/agent-approval.png)
+
+Tasks are grouped by what they need from you: ready to review, waiting on an approval, assigned to you, then what is open and what is done.
+
+![The Tasks tab grouped into Needs you and Open, with a task reported twice marked ×2](docs/screenshots/workspace-tasks.png)
+
+### Inbox: WhatsApp in, tasks out
+
+Link WhatsApp once as a device of your own number ([Baileys](https://github.com/WhiskeySockets/Baileys), not the Business API) and pick the groups each workspace listens to. Messages arrive in batches; Sonnet turns each batch into agent tasks, notes, questions for you, or nothing. Two people reporting the same bug become one task with a count. "Thanks all" becomes nothing.
+
+RAZH never sends a message. Messages are treated as untrusted: a task that came from the inbox waits for you to press Run unless you tell the workspace otherwise.
+
+![The Inbox tab: the Baristas group's messages, each with the task or question it became](docs/screenshots/workspace-inbox.png)
+
+### Git without leaving the chat
+
+The context panel's Git tab works on the session's repository: switch branches, fetch, pull, push, pick the files to commit, read history with a lane graph, and follow GitHub Actions runs. **Write** has Claude or Codex draft the commit message from the checked files' diff.
+
+![The Git tab with five changed files and a drafted commit message](docs/screenshots/git.png)
+
+### Schedules
+
+A schedule is a prompt that runs in a folder on a cron, each time in a new session: a morning test sweep, a weekly dependency check. Make one on the page or by asking Claude in any chat (`@Scheduler`); it asks what is still open and saves only after you confirm. Each run opens on the right, so you can keep talking about its result.
+
+![A weekday schedule, its settings, and its last run's result](docs/screenshots/schedules.png)
+
+### Usage
+
+What all of it would cost on the API, by day, model, project and session, for Claude and Codex together. Subscriptions bill differently; this is for knowing where the tokens went.
+
+![The Usage page: daily spend, spend by model and project, and the most expensive sessions](docs/screenshots/analytics.png)
+
+## How it works
+
+```mermaid
+flowchart LR
+  UI[Browser UI] -->|HTTP + WebSocket| S[Bun server on 127.0.0.1]
+  S --> CL[Claude Agent SDK]
+  S --> CX[codex app-server]
+  CL --> CF[(~/.claude)]
+  CX --> XF[(~/.codex)]
+  WA[WhatsApp groups] --> IN[Inbox triage]
+  IN --> TK[Tasks]
+  TK --> AG[Agents in git worktrees]
+  AG --> CL
+  S --> RZ[(~/.razh)]
+```
+
+One Bun process serves the app and the API. Claude runs through the Agent SDK, Codex through `codex app-server`; both use the logins you already have, and their transcripts stay where the CLIs keep them. RAZH's own state (workspaces, schedules, the usage index, the WhatsApp device keys) lives in `~/.razh`. Nothing leaves the Mac beyond the model calls the CLIs would make anyway, what the agents do under their policy (a push, a web fetch), and WhatsApp's own connection once you link it.
 
 ## Run it
 
-Requirements: Bun 1.3+, Claude Code installed and logged in (`claude`), Google Chrome or another current browser. Codex (`codex`, logged in) is optional; without it the Codex parts stay empty.
+Requirements: macOS, Bun 1.3+, Claude Code installed and logged in (`claude`), Google Chrome or another current browser. Codex (`codex`, logged in) is optional; without it the Codex parts stay empty.
 
 ```bash
 bun install
@@ -32,7 +116,7 @@ Set `RAZH_PORT` to move the API port (the Vite dev port stays 4318).
 | `bun test` | Server and formatter tests |
 | `bun run lint` | oxlint |
 
-## How it works
+## Architecture
 
 ```
 Browser (React 19, Vite build)
@@ -84,15 +168,15 @@ A schedule is a prompt Claude runs in a folder on a cron, each time in a new ses
 
 A workspace groups up to three project folders of one product (Zeta: its web app and its mobile app) with the agents, tasks, notes and inbox that belong to it. Making one starts a background run (Sonnet, read-only tools) that reads the folders and writes the workspace's `CLAUDE.md` into `~/.razh/workspaces/<id>/`; Setup shows it, edits it, or writes it again. Changing the folders writes it again. When the workspace has no description yet, the first paragraph of that file becomes it.
 
-The page opens on a grid of workspace cards: an icon (24 to pick from, each with its own hue, changed from the card's workspace header), the name, the description, the folders, and what is running and what needs Dwi. A workspace opens on **Chat**: its agents on the left, each with what it is doing, and the picked agent's chat on the right, either its direct chat with Dwi or one of its task runs. **Tasks**, **Notes**, **Inbox**, **Agents**, **Setup** and **Settings** are tabs beside it. On a narrow pane the agent list and the chat take turns. Deleting a workspace sits at the foot of Settings, behind a hold: its runs stop, every chat and task run of its agents (and any chat that ran in its folder) goes to the Trash, and its agents, tasks, notes, inbox, CLAUDE.md and worktrees are deleted. WhatsApp is unlinked too once no workspace listens to a group. The project folders and the agents' branches stay.
+The page opens on a grid of workspace cards: an icon (24 to pick from, each with its own hue, changed from the card's workspace header), the name, the description, the folders, and what is running and what needs you. A workspace opens on **Chat**: its agents on the left, each with what it is doing, and the picked agent's chat on the right, either its direct chat with you or one of its task runs. **Tasks**, **Notes**, **Inbox**, **Agents**, **Setup** and **Settings** are tabs beside it. On a narrow pane the agent list and the chat take turns. Deleting a workspace sits at the foot of Settings, behind a hold: its runs stop, every chat and task run of its agents (and any chat that ran in its folder) goes to the Trash, and its agents, tasks, notes, inbox, CLAUDE.md and worktrees are deleted. WhatsApp is unlinked too once no workspace listens to a group. The project folders and the agents' branches stay.
 
-- **Tasks and notes.** A task belongs to Dwi, to one of the workspace's agents, or to nobody. Tasks are grouped by what they need: Needs you (waiting on an approval, ready to review, or Dwi's), With agents, Open, Failed or stopped, Done. A task an agent ran keeps its session; its chat opens on the right, where the agent's approval cards wait.
-- **Direct chat.** Dwi can talk to an agent outside any task (`POST /api/agents/:id/chat`). The chat is the team lead and reads like a messenger: Dwi's messages on the right, the agent's on the left, a line for each task update, and the images it shares; its tool calls, their output and its thinking are not shown. The chat changes nothing itself. It keeps only the agent's tools that look (Read, Grep, Glob, WebSearch, WebFetch) and gets the in-process `team` MCP server (`server/agents/team.ts`): `assign_task` hands work to any agent of the workspace, itself included, as a task that starts at once in the chat's current permission mode; `list_tasks`, `task_report` (status and the run's final reply) and `stop_task` follow it; `share_image` shows Dwi an image from the workspace folders. When a task it handed out finishes, fails or waits for an approval, the chat gets an automatic `<team-update>` turn and reports in a few plain sentences; a stop by Dwi, Kill all or a removal is not reported, and an agent turned off or over its budget stays quiet. Task runs keep the full session view. Its tokens count against the agent's budget. Any session an agent owns (its chat or a task run) resumes with the agent's options, so a reply typed into it stays under the policy. Every new session of the workspace's agents, a direct chat or a task run from the queue, starts in the permission mode set under Settings > Permissions (Ask unless changed; Bypass asks to be confirmed there, since it reaches unattended runs). A chat's composer can still change it, from the first message on. What the policy denies is denied in a `PreToolUse` hook, which runs in every mode, so Auto-edit and Bypass only stop the asking: in Bypass a merge, a push or a deploy goes ahead without a card, but folders and tools still hold. Plan runs as Ask, since an agent has no way out of it. RAZH records every session started for an agent, so an older chat or an earlier run of a task keeps the agent's reach too; once the agent is removed, its sessions can be read but not continued. An agent turned off or over its budget takes no new turn in any of its sessions. Kill all, deleting a workspace and removing an agent stop its chats as well as its task runs.
+- **Tasks and notes.** A task belongs to you, to one of the workspace's agents, or to nobody. Tasks are grouped by what they need: Needs you (waiting on an approval, ready to review, or yours), With agents, Open, Failed or stopped, Done. A task an agent ran keeps its session; its chat opens on the right, where the agent's approval cards wait.
+- **Direct chat.** You can talk to an agent outside any task (`POST /api/agents/:id/chat`). The chat is the team lead and reads like a messenger: your messages on the right, the agent's on the left, a line for each task update, and the images it shares; its tool calls, their output and its thinking are not shown. The chat changes nothing itself. It keeps only the agent's tools that look (Read, Grep, Glob, WebSearch, WebFetch) and gets the in-process `team` MCP server (`server/agents/team.ts`): `assign_task` hands work to any agent of the workspace, itself included, as a task that starts at once in the chat's current permission mode; `list_tasks`, `task_report` (status and the run's final reply) and `stop_task` follow it; `share_image` shows you an image from the workspace folders. When a task it handed out finishes, fails or waits for an approval, the chat gets an automatic `<team-update>` turn and reports in a few plain sentences; a stop by you, Kill all or a removal is not reported, and an agent turned off or over its budget stays quiet. Task runs keep the full session view. Its tokens count against the agent's budget. Any session an agent owns (its chat or a task run) resumes with the agent's options, so a reply typed into it stays under the policy. Every new session of the workspace's agents, a direct chat or a task run from the queue, starts in the permission mode set under Settings > Permissions (Ask unless changed; Bypass asks to be confirmed there, since it reaches unattended runs). A chat's composer can still change it, from the first message on. What the policy denies is denied in a `PreToolUse` hook, which runs in every mode, so Auto-edit and Bypass only stop the asking: in Bypass a merge, a push or a deploy goes ahead without a card, but folders and tools still hold. Plan runs as Ask, since an agent has no way out of it. RAZH records every session started for an agent, so an older chat or an earlier run of a task keeps the agent's reach too; once the agent is removed, its sessions can be read but not continued. An agent turned off or over its budget takes no new turn in any of its sessions. Kill all, deleting a workspace and removing an agent stop its chats as well as its task runs.
 - **Agents.** An agent is a role, a prompt, a set of tools (Read, Grep, Glob, Edit, Write, Bash, WebSearch, WebFetch), the folders it may change, a model and a daily token budget. Its picture is one emoji or an uploaded photo (cropped square and sent as a 256 px WebP, kept in the workspace folder), picked from its avatar in the chat header or the agent editor. Presets: Fullstack, Code reviewer, Marketing. A run starts in the workspace folder (so it reads the workspace `CLAUDE.md`) with the workspace's folders added, no MCP servers (a direct chat gets only its team tools) and no claude.ai connectors, and at most 80 turns.
 - **Policy.** Every tool call goes through `server/agents/policy.ts` before it runs. File tools may read the workspace's folders and write only the agent's own folders; relative paths resolve against the workspace folder. Bash commands are parsed (`server/agents/parse.ts`) and judged one simple command at a time against a list (`server/agents/shell.ts`): commands that only read, git, gh and the package tools in the forms listed there, and file changes inside the agent's own folders. Anything off the list asks, which covers interpreters running a file, `sh script`, `awk` calling `system`, `find -exec`, `git -c alias…`, `git config`, a command word built from a variable and syntax the parser does not follow. Package managers run the project's own scripts and tests and install its lockfile on their own; adding a named package, `create`/`init`, `-e` and a script named like deploy or release ask. curl sends only GET or HEAD with content-negotiation headers. These checks read the parsed words, so quoting a flag (`'--force'`) does not hide it. Branches, commits, pushes to `agent/…` branches and pull requests go ahead; merging, pushing any other branch, force pushes, deploys, publishing, `gh api` calls that change GitHub and `curl`/`wget` sending data ask; `sudo` is refused. The judgement tracks the folder through `cd` on the line, and a change on a line that never says where it happens (`cd <folder> && …`, `git -C <folder> …`, absolute paths) asks, since the shell keeps its folder between commands. Anything touching `.claude/` or a `CLAUDE.md` asks. An address with a query string or a long opaque part (Bash or WebFetch) asks; short data in an address path can still leave, so WebFetch is a tool to give only to agents that need it. A run by an agent never keeps an "always allow" rule, and a live run takes the agent's current tools and folders on every message, so narrowing them holds from its next turn. This is a text check, not isolation: a package script in a folder the agent may change can do anything once run.
 - **Queue.** Agent runs wait in one queue across all workspaces, two at a time by default (one to four, set at the foot of the list). An agent over its daily budget (input, output and cache-write tokens since local midnight, booked per finished turn in a ledger, so running a task again or deleting it does not hand them back) is skipped until the next day. Kill all stops every agent run and pauses the queue until Resume. Each finished run's process is stopped at once. A restart marks runs that were in flight as failed.
-- **Inbox.** Messages (text and up to four images each) come from a source behind one interface (`server/inbox/source.ts`): WhatsApp, or the simulated source (`POST /api/workspaces/:id/inbox`, for trying the pipeline without WhatsApp, and the tests). A pass waits a minute after the first new message (or 20 messages, or Sort now), merges identical texts, and asks Sonnet, without tools and with up to 8 images, to turn the batch into agent tasks, notes, questions for Dwi or nothing. Reports of the same problem become one task with a report count, including reports of a task that is still open. Messages are untrusted: an inbox task given to an agent waits for Run unless the workspace turns on *Start agent tasks on their own* (Settings). The Inbox tab reads like a chat app: under **Messages**, the chats the inbox heard from on the left and the picked one's messages on the right, read only, each with the task or note it became (which opens it); under **Connections**, the WhatsApp link and a switch per group the workspace listens to.
-- **WhatsApp.** Linked as a device of Dwi's own number with [Baileys](https://github.com/WhiskeySockets/Baileys) (not the Business API): Link WhatsApp shows a QR to scan from Settings, Linked devices. One link serves every workspace; each workspace picks the groups it listens to, and messages from any other chat are dropped without being stored. RAZH never sends a message. Once linked, the connection starts with the server; until then nothing connects.
+- **Inbox.** Messages (text and up to four images each) come from a source behind one interface (`server/inbox/source.ts`): WhatsApp, or the simulated source (`POST /api/workspaces/:id/inbox`, for trying the pipeline without WhatsApp, and the tests). A pass waits a minute after the first new message (or 20 messages, or Sort now), merges identical texts, and asks Sonnet, without tools and with up to 8 images, to turn the batch into agent tasks, notes, questions for you or nothing. Reports of the same problem become one task with a report count, including reports of a task that is still open. Messages are untrusted: an inbox task given to an agent waits for Run unless the workspace turns on *Start agent tasks on their own* (Settings). The Inbox tab reads like a chat app: under **Messages**, the chats the inbox heard from on the left and the picked one's messages on the right, read only, each with the task or note it became (which opens it); under **Connections**, the WhatsApp link and a switch per group the workspace listens to.
+- **WhatsApp.** Linked as a device of your own number with [Baileys](https://github.com/WhiskeySockets/Baileys) (not the Business API): Link WhatsApp shows a QR to scan from Settings, Linked devices. One link serves every workspace; each workspace picks the groups it listens to, and messages from any other chat are dropped without being stored. RAZH never sends a message. Once linked, the connection starts with the server; until then nothing connects.
 
 ### Terminal
 
