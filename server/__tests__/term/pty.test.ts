@@ -4,6 +4,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createTerminals, trimBuffer, type TermEvent } from '../../term/pty'
 
+// macOS names a PTY /dev/ttysNNN, Linux /dev/pts/N.
+const PTY = /\/dev\/(tty|pts)/
+
 const until = async (check: () => boolean, ms = 5000) => {
   const end = Date.now() + ms
   while (!check()) {
@@ -21,10 +24,10 @@ test('a shell runs input on a PTY, replays its output and reports its exit', asy
 
   expect(terms.open('s1', dir, 80, 24)).toBeUndefined()
   terms.input('s1', 'pwd; tty\n')
-  await until(() => output().includes(dir.split('/').pop()!) && output().includes('/dev/tty'))
+  await until(() => output().includes(dir.split('/').pop()!) && PTY.test(output()))
 
   // Opening again attaches to the same shell and hands back what it printed.
-  expect(terms.open('s1', dir, 100, 30)).toContain('/dev/tty')
+  expect(terms.open('s1', dir, 100, 30)).toMatch(PTY)
 
   terms.kill('s1')
   await until(() => events.some((e) => e.type === 'term-exit'))
