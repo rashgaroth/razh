@@ -1,6 +1,7 @@
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { query, type ModelInfo, type SlashCommand } from '@anthropic-ai/claude-agent-sdk'
+import type { ModelInfo, SlashCommand } from '@anthropic-ai/claude-agent-sdk'
+import { query } from './query'
 
 /**
  * The Claude Code CLI outside a session: where its binary is, and what it
@@ -21,7 +22,8 @@ let models: Promise<ModelInfo[]> | null = null
 /** Models the installed CLI offers, asked once per server start. */
 export function supportedModels() {
   models ??= (async () => {
-    const q = query({ prompt: idle(), options: { cwd: HOME } })
+    // Listing models needs no MCP server; loading every configured one for it only costs processes.
+    const q = query({ prompt: idle(), options: { cwd: HOME, strictMcpConfig: true, settings: { disableClaudeAiConnectors: true } } })
     try {
       return await q.supportedModels()
     } finally {

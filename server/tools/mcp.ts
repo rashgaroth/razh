@@ -1,8 +1,9 @@
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { query, type McpServerStatus, type Query } from '@anthropic-ai/claude-agent-sdk'
+import type { McpServerStatus, Query } from '@anthropic-ai/claude-agent-sdk'
 import { claudeBin, idle } from '../claude/cli'
+import { query } from '../claude/query'
 import { runCommand } from '../core/command'
 import { readJson } from '../core/json'
 

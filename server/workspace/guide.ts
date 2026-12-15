@@ -1,4 +1,4 @@
-import { query } from '@anthropic-ai/claude-agent-sdk'
+import { query } from '../claude/query'
 import type { WorkspaceStore } from './store'
 
 /**

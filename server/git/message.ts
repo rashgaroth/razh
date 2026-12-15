@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { query } from '@anthropic-ai/claude-agent-sdk'
+import { query } from '../claude/query'
 import { branchName, git, openRepo, remoteOf, selectedDiff } from './repo'
 
 /**
@@ -63,6 +63,8 @@ async function withClaude(text: string) {
       tools: [],
       maxTurns: 1,
       settingSources: [],
+      strictMcpConfig: true,
+      settings: { disableClaudeAiConnectors: true },
       persistSession: false,
       cwd: tmpdir(),
     },

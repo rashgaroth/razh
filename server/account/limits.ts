@@ -1,5 +1,5 @@
-import { query } from '@anthropic-ai/claude-agent-sdk'
 import { tmpdir } from 'node:os'
+import { query } from '../claude/query'
 import type { createCodexRpc } from '../codex/rpc'
 
 /**
@@ -25,7 +25,11 @@ function idleQuery(model?: string) {
   const prompt = (async function* () {
     await new Promise<void>((r) => (release = r))
   })()
-  const q = query({ prompt: prompt as never, options: { cwd: tmpdir(), ...(model ? { model } : {}) } })
+  // Polled while the app is open: no MCP server or connector, which reading limits never needs.
+  const q = query({
+    prompt: prompt as never,
+    options: { cwd: tmpdir(), strictMcpConfig: true, settings: { disableClaudeAiConnectors: true }, ...(model ? { model } : {}) },
+  })
   return {
     q,
     close() {

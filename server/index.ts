@@ -1,4 +1,5 @@
 import { agentQueue, busyCount, pipeline, scheduler } from './app'
+import { reapAll } from './claude/query'
 import { HOST, PORT } from './config'
 import { attachServer } from './events'
 import { handle } from './http/handler'
@@ -22,5 +23,10 @@ void pipeline.start()
 process.on('message', () => {
   process.send?.({ busy: busyCount() })
 })
+
+// Claude CLIs run in process groups of their own, so Ctrl-C or a dev restart no longer reaches them (or their MCP servers) directly.
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.on(signal, () => void reapAll().finally(() => process.exit(0)))
+}
 
 console.log(`razh listening on http://${server.hostname}:${server.port}`)

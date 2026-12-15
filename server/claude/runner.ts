@@ -1,6 +1,5 @@
 import {
   getSessionInfo,
-  query,
   type HookInput,
   type HookJSONOutput,
   type McpSdkServerConfigWithInstance,
@@ -16,6 +15,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Verdict } from '../agents/reach'
 import { APP_DIR } from '../core/guard'
+import { query } from './query'
 import { slimBlock, type Block } from './sessions'
 
 /**

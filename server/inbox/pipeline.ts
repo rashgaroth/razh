@@ -1,6 +1,7 @@
-import { query, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { tmpdir } from 'node:os'
 import type { AgentStore } from '../agents/store'
+import { query } from '../claude/query'
 import type { ItemStore } from '../workspace/items'
 import type { WorkspaceStore } from '../workspace/store'
 import type { InboxSource } from './source'
