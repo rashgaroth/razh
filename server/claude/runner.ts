@@ -291,6 +291,8 @@ export function createRunner(
   agentFor: (sessionId: string) => AgentRun | undefined = () => undefined,
 ) {
   const runs = new Map<string, Run>()
+  /** The folder each session last ran in here, for one whose transcript has none to give (see ensureRun). */
+  const folders = new Map<string, string>()
   /**
    * `modes`: last mode per session, kept across runs and server restarts, so a
    * session comes back in the mode it was left in. `afterPlan`: the mode to
@@ -437,6 +439,7 @@ export function createRunner(
     const input = pushQueue<SDKUserMessage>()
     const pending = new Map<string, Pending>()
     const { sessionId, agent } = opts
+    folders.set(sessionId, opts.cwd)
     if (agent) opts = { ...opts, permissionMode: agentMode(opts.permissionMode) }
     noteMode(sessionId, modes.get(sessionId), opts.permissionMode)
     // Launched with the flag when Bypass is the mode now or the one plan mode returns to.
@@ -563,6 +566,8 @@ export function createRunner(
     const from = run.sessionId
     if (runs.get(from) === run) runs.delete(from)
     runs.set(to, run)
+    const cwd = folders.get(from)
+    if (cwd) folders.set(to, cwd)
     run.sessionId = to
     const back = afterPlan.get(from)
     if (back) afterPlan.set(to, back)
@@ -573,29 +578,39 @@ export function createRunner(
     if (run.remote) publish(to, { type: 'remote', sessionId: to, url: run.remote })
   }
 
+  /**
+   * The live run of a session, starting one when there is none. A transcript
+   * that holds a conversation is resumed, whether or not the caller sent
+   * `newSession`. Otherwise the id starts afresh in `newSession`'s folder or the
+   * one this server last knew for it: a reset session has no transcript, or one
+   * holding only the notifications its old run wrote while it shut down, and
+   * neither has a folder in it.
+   */
   async function ensureRun(sessionId: string, newSession?: SendOptions['newSession'], pick: Pick<SendOptions, 'model' | 'effort' | 'scheduled' | 'agent'> = {}) {
     const run = runs.get(sessionId)
     if (run) return run
-    const mode = modes.get(sessionId)
-    // A run starts on the picked model and effort; `default` and `''` leave them to the CLI.
-    const model = pick.model && pick.model !== 'default' ? pick.model : undefined
-    const effort = pick.effort || undefined
-    if (newSession)
-      return start({
-        sessionId,
-        resume: false,
-        model,
-        effort,
-        ...newSession,
-        permissionMode: mode ?? newSession.permissionMode,
-        scheduled: pick.scheduled,
-        // Reset starts the same id afresh from the browser, which never names an agent; the session stays the agent's.
-        agent: pick.agent ?? agentFor(sessionId),
-      })
+    // A pick made in the composer wins over the one the session was created with; `default` and `''` leave it to the CLI.
+    const model = pick.model !== undefined ? (pick.model === 'default' ? undefined : pick.model) : newSession?.model
+    const effort = pick.effort !== undefined ? pick.effort || undefined : newSession?.effort
+    const common = {
+      sessionId,
+      model,
+      effort,
+      permissionMode: modes.get(sessionId) ?? newSession?.permissionMode ?? 'default',
+      scheduled: pick.scheduled,
+      // Reset starts the same id afresh from the browser, which never names an agent; the session stays the agent's.
+      agent: pick.agent ?? agentFor(sessionId),
+    }
     const info = await getSessionInfo(sessionId)
-    if (!info?.cwd) throw new Error('Session not found.')
-    const agent = agentFor(sessionId)
-    return start({ sessionId, resume: true, cwd: info.cwd, model, effort, permissionMode: mode ?? 'default', agent })
+    if (info?.cwd) return start({ ...common, resume: true, cwd: info.cwd })
+    const cwd = newSession?.cwd ?? folders.get(sessionId)
+    if (!cwd) throw new Error('Session not found.')
+    return start({ ...common, resume: false, cwd })
+  }
+
+  /** Remembers the folder of a session whose transcript is about to go (Reset), so its next message starts there. */
+  function knowFolder(sessionId: string, cwd: string) {
+    folders.set(sessionId, cwd)
   }
 
   /** Moves a live run to the picked model and effort, if either differs from what it runs on. */
@@ -792,5 +807,5 @@ export function createRunner(
   /** The mode a session runs in now, or the one its next run starts in. */
   const modeOf = (sessionId: string) => runs.get(sessionId)?.mode ?? modes.get(sessionId)
 
-  return { send, setMode, commands, decide, interrupt, stop, snapshot, statuses, flags, liveQuery, remoteControl, modeOf }
+  return { send, setMode, commands, decide, interrupt, stop, knowFolder, snapshot, statuses, flags, liveQuery, remoteControl, modeOf }
 }

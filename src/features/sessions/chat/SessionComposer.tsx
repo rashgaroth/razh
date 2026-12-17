@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import type { SessionRow } from '@/lib/types'
 import { Composer } from '../composer/Composer'
-import { addPending, getPending, takeNewSession } from '../new/pending'
+import { addPending, getPending } from '../new/pending'
 import type { Timeline } from '../useSessionTimeline'
 
 /** The mode a fresh session keeps from this one: plan mode's return mode while planning, else the mode itself. */
@@ -54,11 +54,9 @@ export function SessionComposer({
       agent={agent}
       onSend={(text, opts) => {
         onSend?.()
-        // A session opened by Clear is created by its first message.
-        const p = takeNewSession(session.sessionId)
-        // Starts in the session's mode; a typed `/plan` rides on the message (`opts`), so approving the plan returns to that mode.
-        const newSession = p && { cwd: p.cwd, model: p.model, effort: p.effort, permissionMode: p.permissionMode }
-        live.send(text, { ...opts, newSession })
+        // A session opened by Clear or Reset is created by its first message (useLiveSession adds its start options).
+        // A typed `/plan` rides on the message (`opts`), so approving the plan returns to the session's mode.
+        live.send(text, opts)
       }}
       onSetMode={live.setMode}
       afterPlan={live.afterPlan}

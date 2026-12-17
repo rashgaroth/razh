@@ -2,6 +2,8 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { HistoryMessage, Provider } from '@/lib/types'
 import { listen, send as wsSend, subscribe, type Approval, type Attached, type Compaction, type PermissionMode, type Phase, type RunStatus } from '@/lib/ws'
+import { startOptions } from './new/pending'
+import { textOf, undelivered } from './timeline'
 
 export type NewSessionOptions = { cwd: string; model?: string; effort?: string; permissionMode: 'default' | 'acceptEdits' | 'plan' | 'bypassPermissions' }
 
@@ -79,14 +81,18 @@ export function useLiveSession(sessionId: string | undefined, provider: Provider
     const unsubscribe = subscribe(sessionId, provider)
     // The transcript on disk is canonical once a turn stops (finished, interrupted
     // or failed): reload it, then drop only the tail entries that existed at that
-    // point, so a message sent meanwhile stays visible.
+    // point, so a message sent meanwhile stays visible. A prompt the transcript
+    // never got (its send failed) stays too, or the user's text would be lost.
     const settle = () => {
       const settled = new Set(tailRef.current.map((m) => m.uuid))
       void queryClient.invalidateQueries({ queryKey: ['sessions'] })
       void queryClient.invalidateQueries({ queryKey: ['context', sessionId] })
-      void queryClient
-        .refetchQueries({ queryKey: ['messages', sessionId] })
-        .then(() => setState((s) => ({ ...s, tail: s.tail.filter((m) => !settled.has(m.uuid)) })))
+      void queryClient.refetchQueries({ queryKey: ['messages', sessionId] }).then(() =>
+        setState((s) => {
+          const kept = undelivered(queryClient.getQueryData<HistoryMessage[]>(['messages', sessionId]) ?? [], s.tail)
+          return { ...s, tail: s.tail.filter((m) => !settled.has(m.uuid) || kept.has(m.uuid)) }
+        }),
+      )
     }
 
     const unlisten = listen((e) => {
@@ -180,7 +186,9 @@ export function useLiveSession(sessionId: string | undefined, provider: Provider
         error: undefined,
         errorCode: undefined,
         mode: permissionMode ?? s.mode,
-        tail: [...s.tail, optimistic],
+        // Between turns a local prompt left in the tail is one that never reached the
+        // transcript; sending the same text again (Retry) replaces it instead of doubling it.
+        tail: [...(s.status === 'idle' || s.status === 'error' ? s.tail.filter((m) => !m.uuid.startsWith('local-') || textOf(m) !== textOf(optimistic)) : s.tail), optimistic],
         // A prompt goes to the model first; a message queued mid-turn keeps the turn's clock.
         since: s.since ?? Date.now(),
         phase: s.since ? s.phase : { kind: 'thinking' },
@@ -194,7 +202,8 @@ export function useLiveSession(sessionId: string | undefined, provider: Provider
         permissionMode,
         model,
         effort,
-        newSession,
+        // Every send to a session opened in this tab names its folder, so a first message lost on the way cannot strand the next.
+        newSession: newSession ?? startOptions(sessionId),
       })
     },
     [sessionId, provider, queryClient],

@@ -1,6 +1,7 @@
 import type { HistoryMessage } from '@/lib/types'
 
-const textOf = (m: HistoryMessage) =>
+/** A message's text blocks joined, used to match an optimistic prompt to its transcript copy. */
+export const textOf = (m: HistoryMessage) =>
   m.content
     .map((b) => (b.type === 'text' ? b.text : ''))
     .join('\n')
@@ -29,4 +30,14 @@ export function mergeTimeline(disk: HistoryMessage[], tail: HistoryMessage[]) {
     return false
   }
   return [...disk, ...tail.filter((m) => !seen.has(m.uuid) && !delivered(m))]
+}
+
+/**
+ * The optimistic prompts in `tail` that the transcript does not hold. A send
+ * that fails before the CLI writes it (e.g. "Session not found.") never
+ * reaches the disk, so these stay on screen instead of vanishing with the turn.
+ */
+export function undelivered(disk: HistoryMessage[], tail: HistoryMessage[]) {
+  const local = tail.filter((m) => m.uuid.startsWith('local-'))
+  return new Set(mergeTimeline(disk, local).slice(disk.length).map((m) => m.uuid))
 }

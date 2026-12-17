@@ -40,7 +40,10 @@ export const sessionRoutes: Route = async (req, url) => {
     if (status === 'running' || status === 'waiting') return json({ error: 'Stop this turn first, then reset.' }, 409)
     runner.stop(sessionId)
     try {
-      return json(await resetSession(sessionId))
+      const done = await resetSession(sessionId)
+      // The stopped CLI may still write to the id as it shuts down, leaving a transcript with no folder in it.
+      if (done.cwd) runner.knowFolder(sessionId, done.cwd)
+      return json(done)
     } catch (err) {
       return json({ error: errorMessage(err) }, 404)
     }

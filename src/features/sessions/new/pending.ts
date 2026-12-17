@@ -87,13 +87,15 @@ export function takePrompt(sessionId: string) {
   return p
 }
 
-/** The options of a session created without a first prompt, once, for the first message typed into it. */
-export function takeNewSession(sessionId: string) {
+/**
+ * The options a Claude session opened in this tab was created with, for every
+ * message sent to it. Not used up by the first one: a first message that never
+ * reached the transcript (a lost socket, a failed run) would leave the next one
+ * with nothing to start from. The server resumes once the transcript exists.
+ */
+export function startOptions(sessionId: string): NewSessionOptions | undefined {
   const p = pending.get(sessionId)
-  if (!p || p.sent) return undefined
-  p.sent = true
-  save()
-  return p
+  return p?.provider === 'claude' ? { cwd: p.cwd, model: p.model, effort: p.effort, permissionMode: p.permissionMode } : undefined
 }
 
 /** A pending session as a list row, until the real row (same id) takes its place. */
