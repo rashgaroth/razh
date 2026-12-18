@@ -171,6 +171,8 @@ type Run = {
   remote?: string
   /** When a compaction started, while one runs. */
   compacting?: number
+  /** Started by the scheduler: it ends as soon as its turn does, and a message typed into the session later resumes it. */
+  scheduled?: boolean
 }
 
 /**
@@ -327,7 +329,7 @@ export function createRunner(
     publish(sessionId, { type: 'status', sessionId, status, error, ...modeFields(sessionId, run.mode) })
     clearTimeout(run.idleTimer)
     // A run a phone is attached to stays up while idle; turning Remote Control off re-arms the timer.
-    if (status === 'idle' && !run.remote) run.idleTimer = setTimeout(() => stop(sessionId), IDLE_MS)
+    if (status === 'idle' && !run.remote) run.idleTimer = setTimeout(() => stop(sessionId), run.scheduled ? 0 : IDLE_MS)
   }
 
   /** Ends a running compaction: `done` with what the boundary reports, or `failed`. */
@@ -528,6 +530,7 @@ export function createRunner(
       model: opts.model ?? 'default',
       effort: opts.effort ?? '',
       pending,
+      scheduled: opts.scheduled,
     }
     runs.set(sessionId, run)
 

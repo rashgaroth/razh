@@ -1,12 +1,17 @@
 import { motion } from 'motion/react'
 import IconHistory from '~icons/solar/history-bold-duotone'
 import { EmptyState } from '@/components/EmptyState'
+import { UnreadDot } from '@/components/UnreadDot'
+import { useSeen } from '@/features/sessions/list/unread'
 import { timeAgo, usd } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import type { Run } from '../model'
+import { unreadRun, type Run } from '../model'
 import { RunState } from '../RunState'
 
 const ease = [0.23, 1, 0.32, 1] as const
+
+/** A reply's opening as plain words: the summary is cut from markdown, whose backticks and bold marks read as noise in two lines. */
+const plain = (text: string) => text.replace(/\*\*|`/g, '')
 
 function duration(run: Run) {
   if (!run.endedAt) return undefined
@@ -16,6 +21,7 @@ function duration(run: Run) {
 
 /** A schedule's runs, newest first. A run with a session opens its chat on the right. */
 export function RunList({ runs, open, onOpen }: { runs: Run[]; open?: string; onOpen: (sessionId: string) => void }) {
+  const seen = useSeen()
   if (!runs.length)
     return (
       <EmptyState icon={IconHistory} hue={140} title="No runs yet" className="py-6">
@@ -47,9 +53,10 @@ export function RunList({ runs, open, onOpen }: { runs: Run[]; open?: string; on
               <span className="flex items-center gap-2">
                 <RunState status={run.status} />
                 {run.late && <span className="rounded-full bg-paper-2 px-1.5 text-2xs text-ink-3">Late</span>}
+                <UnreadDot show={!active && unreadRun(run, seen)} label="Result not read" />
                 <span className="ml-auto text-2xs text-ink-3 tabular">{meta}</span>
               </span>
-              {run.summary && <span className="line-clamp-2 text-xs text-ink-2">{run.summary}</span>}
+              {run.summary && <span className="line-clamp-2 text-xs text-ink-2">{plain(run.summary)}</span>}
             </button>
           </motion.li>
         )

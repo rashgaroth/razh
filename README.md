@@ -157,10 +157,12 @@ Bun.serve  (server/)
 
 ### Schedules
 
-A schedule is a prompt Claude runs in a folder on a cron, each time in a new session. Make one on the Schedules page (with nothing scheduled yet, the page is a single field) or by typing `@Scheduler` in any Claude chat: every Claude run here gets an in-process `scheduler` MCP server. Claude treats a new schedule as a short talk: it asks what is still open (what to do, when, where, how much it may do unattended), restates the schedule, and saves it only after you confirm, through the usual approval card. The page lists schedules, edits them in place, and opens any run's session on the right to keep talking about its result.
+A schedule is a prompt Claude runs in a folder on a cron, each time in a new session. Make one on the Schedules page (with nothing scheduled yet, the page is a single field) or by typing `@Scheduler` in any Claude chat: every Claude run here gets an in-process `scheduler` MCP server. Claude treats a new schedule as a short talk: it asks what is still open (what to do, when, where, how much it may do unattended), restates the schedule, and saves it only after you confirm, through the usual approval card. The page is a chat: pick a schedule and its latest run opens on the right, headed by when it runs, a picker for its other runs, Run now, and a settings button that slides the schedule's settings in from the left.
 
 - Schedules fire only while RAZH runs. A tick every 30 s checks each one, so a restart or a sleeping Mac takes the same path: an occurrence missed by less than 6 hours runs once when RAZH is back (marked Late); older ones are dropped.
 - A schedule whose last run is still going skips its turn instead of starting a second run.
+- Runs stay on the Schedules page and out of the session list (until they drop off the newest 50, or their schedule is removed). A run's CLI stops as soon as its turn ends; typing into its chat resumes it.
+- A run that ended since its chat was last open, or one waiting on an approval, puts a dot on Schedules in the rail, on its schedule and on the run.
 - Runs the scheduler starts do not get the scheduler tools, so an unattended run cannot create or change schedules. They default to Bypass, since nobody is there to approve tools; a run that does ask waits and sends a macOS notification, as does every finished or failed run.
 - Cron is read in the Mac's local time zone.
 

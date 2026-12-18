@@ -3,12 +3,14 @@ import { useEffect, useRef, useState } from 'react'
 import IconNew from '~icons/solar/pen-new-square-bold-duotone'
 import IconSearch from '~icons/solar/magnifer-bold-duotone'
 import { EmptyState } from '@/components/EmptyState'
+import { UnreadDot } from '@/components/UnreadDot'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { useSeen } from '@/features/sessions/list/unread'
 import { timeAgo } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { BypassMark } from '../BypassMark'
 import { describeCron } from '../detail/recurrence'
-import type { Schedule } from '../model'
+import { wantsLook, type Schedule } from '../model'
 import { RunState } from '../RunState'
 
 function Pill() {
@@ -37,6 +39,7 @@ export function ScheduleList({
   onNew: () => void
 }) {
   const [query, setQuery] = useState('')
+  const seen = useSeen()
   const search = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const q = query.trim().toLowerCase()
@@ -143,6 +146,7 @@ export function ScheduleList({
                       <span className="relative flex items-center gap-2">
                         <span className={cn('min-w-0 flex-1 truncate text-xs font-medium', !s.enabled && !active && 'text-ink-3')}>{s.name}</span>
                         {s.permissionMode === 'bypassPermissions' && <BypassMark onInk={active} />}
+                        <UnreadDot show={wantsLook(s, seen)} label="Has a run to look at" />
                       </span>
                       <span className={cn('relative block truncate text-2xs', active ? 'text-paper/70' : 'text-ink-3')}>
                         {describeCron(s.cron)}

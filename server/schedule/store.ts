@@ -119,6 +119,8 @@ export function createScheduleStore(file = join(APP_DIR, 'schedules.json'), onCh
         return s
       }
     },
+    /** Sessions the runs on record started. A run that drops off its schedule (the newest MAX_RUNS stay, or the schedule is removed) is a plain session again. */
+    runSessions: () => new Set(schedules.flatMap((s) => s.runs.flatMap((r) => (r.sessionId ? [r.sessionId] : [])))),
     /** The run a session belongs to, if a schedule started it. */
     runOf(sessionId: string) {
       for (const s of schedules) {

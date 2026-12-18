@@ -269,6 +269,7 @@ export function SessionView({
   timeline,
   meter,
   contextWindow,
+  heading,
   headerEnd,
   onOpenSession,
   agent,
@@ -279,6 +280,8 @@ export function SessionView({
   meter?: ReactNode
   /** How full the context window is; past 60% a warning floats above the composer. */
   contextWindow?: ContextWindow
+  /** Takes the place of the session's title and path, for a view that names the chat by what it belongs to (a schedule). */
+  heading?: ReactNode
   headerEnd?: ReactNode
   onOpenSession?: (sessionId: string) => void
   /** The workspace agent this session belongs to, by name, for its composer. */
@@ -402,19 +405,21 @@ export function SessionView({
           lastModified={session.lastModified}
           now={listedAt}
         />
-        <div className="min-w-0 flex-1">
-          <h2 className="flex min-w-0 items-center gap-2 text-base font-semibold">
-            <ProviderIcon provider={provider} className="size-4 shrink-0" />
-            <SessionTitle key={session.sessionId} session={session} />
-          </h2>
-          <p className="flex min-w-0 items-center gap-1.5 font-mono text-2xs text-ink-3">
-            {session.cwd && <FolderTagPicker path={session.cwd} />}
-            <span className="truncate">
-              {shortPath(session.cwd)}
-              {session.gitBranch && session.gitBranch !== 'HEAD' ? ` · ${session.gitBranch}` : ''} · {timeAgo(session.lastModified)}
-            </span>
-          </p>
-        </div>
+        {heading ?? (
+          <div className="min-w-0 flex-1">
+            <h2 className="flex min-w-0 items-center gap-2 text-base font-semibold">
+              <ProviderIcon provider={provider} className="size-4 shrink-0" />
+              <SessionTitle key={session.sessionId} session={session} />
+            </h2>
+            <p className="flex min-w-0 items-center gap-1.5 font-mono text-2xs text-ink-3">
+              {session.cwd && <FolderTagPicker path={session.cwd} />}
+              <span className="truncate">
+                {shortPath(session.cwd)}
+                {session.gitBranch && session.gitBranch !== 'HEAD' ? ` · ${session.gitBranch}` : ''} · {timeAgo(session.lastModified)}
+              </span>
+            </p>
+          </div>
+        )}
         <AnimatePresence mode="popLayout" initial={false}>
           {(STATUS_LABEL[live.status] || liveElsewhere) && (
             <motion.span

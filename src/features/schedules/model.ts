@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
+import { isUnread, type Seen } from '@/features/sessions/list/unread'
 import { api } from '@/lib/api'
 import type { PermissionMode } from '@/lib/ws'
 import { listenApp } from '@/lib/ws'
@@ -72,3 +73,10 @@ export const RUN_STATE: Record<RunState, { label: string; tone: 'running' | 'wai
   error: { label: 'Failed', tone: 'error' },
   skipped: { label: 'Skipped', tone: 'quiet' },
 }
+
+/** A run that ended (done or failed) after its chat was last open: its result has not been read. */
+export const unreadRun = (run: Run, seen: Seen) =>
+  !!run.sessionId && (run.status === 'done' || run.status === 'error') && run.endedAt !== undefined && isUnread(seen, run.sessionId, run.endedAt)
+
+/** A schedule with a run that wants the user: one waiting on an approval, or a result not read yet. */
+export const wantsLook = (s: Schedule, seen: Seen) => s.runs.some((r) => r.status === 'waiting' || unreadRun(r, seen))

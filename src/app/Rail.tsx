@@ -14,6 +14,9 @@ import IconSettings from '~icons/solar/settings-bold-duotone'
 import IconSun from '~icons/solar/sun-2-bold-duotone'
 import IconWorkspaces from '~icons/solar/layers-bold-duotone'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { UnreadDot } from '@/components/UnreadDot'
+import { wantsLook, useSchedules } from '@/features/schedules/model'
+import { useSeen } from '@/features/sessions/list/unread'
 import { setTheme, useResolvedTheme } from '@/lib/theme'
 import { useConnected } from '@/lib/ws'
 import { cn } from '@/lib/utils'
@@ -53,10 +56,13 @@ function RailButton({
   item,
   active,
   fromHue,
+  dot,
   onSelect,
 }: {
   item: Item
   active: boolean
+  /** Something on this page wants the user (a schedule's run to read or approve). */
+  dot?: string
   /** Hue of the item that was active before, so the pill's tint morphs from it. */
   fromHue: number
   onSelect: (v: View) => void
@@ -70,7 +76,7 @@ function RailButton({
         <button
           ref={setNodeRef}
           type="button"
-          aria-label={item.label}
+          aria-label={dot ? `${item.label}, ${dot}` : item.label}
           aria-current={active ? 'page' : undefined}
           onClick={() => onSelect(item.id)}
           style={{ transform: CSS.Translate.toString(transform), transition, '--h': item.hue } as CSSProperties}
@@ -90,9 +96,10 @@ function RailButton({
             />
           )}
           <Icon className="rail-icon relative size-6" />
+          <UnreadDot show={!!dot} label={dot} className="absolute top-1 right-1 ring-2 ring-paper-2" />
         </button>
       </TooltipTrigger>
-      <TooltipContent side="right">{item.label}</TooltipContent>
+      <TooltipContent side="right">{dot ? `${item.label}: ${dot}` : item.label}</TooltipContent>
     </Tooltip>
   )
 }
@@ -108,6 +115,10 @@ export function Rail({ view, onSelect }: { view: View; onSelect: (v: View) => vo
   }
   const theme = useResolvedTheme()
   const connected = useConnected()
+  // A schedule's run that ended unread or waits on an approval marks Schedules, wherever the user is.
+  const seen = useSeen()
+  const schedules = useSchedules()
+  const schedulesDot = schedules.data?.some((s) => wantsLook(s, seen)) ? 'a run to look at' : undefined
   // A small activation distance keeps plain clicks from turning into drags.
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }))
 
@@ -127,7 +138,14 @@ export function Rail({ view, onSelect }: { view: View; onSelect: (v: View) => vo
       <DndContext sensors={sensors} collisionDetection={closestCenter} modifiers={[restrictToVerticalAxis]} onDragEnd={onDragEnd}>
         <SortableContext items={order} strategy={verticalListSortingStrategy}>
           {order.map((id) => (
-            <RailButton key={id} item={ITEMS[id]} active={view === id} fromHue={ITEMS[from].hue} onSelect={onSelect} />
+            <RailButton
+              key={id}
+              item={ITEMS[id]}
+              active={view === id}
+              fromHue={ITEMS[from].hue}
+              dot={id === 'schedules' ? schedulesDot : undefined}
+              onSelect={onSelect}
+            />
           ))}
         </SortableContext>
       </DndContext>

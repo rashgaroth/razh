@@ -1,5 +1,5 @@
 import { renameSession, type PermissionMode } from '@anthropic-ai/claude-agent-sdk'
-import { codex, codexThreads, contextScanner, limits, runner } from '../../app'
+import { codex, codexThreads, contextScanner, limits, runner, schedules } from '../../app'
 import { supportedCommands, supportedModels } from '../../claude/cli'
 import type { RunStatus } from '../../claude/runner'
 import { isLiveElsewhere, listAllSessions, manageSession, readSessionMessages, resetSession } from '../../claude/sessions'
@@ -21,10 +21,13 @@ export const sessionRoutes: Route = async (req, url) => {
     const [claudeRows, codexRows] = await Promise.all([listAllSessions(), codexThreads.list()])
     const rows = [...claudeRows.map((s) => ({ ...s, provider: 'claude' as const })), ...codexRows]
     rows.sort((a, b) => b.lastModified - a.lastModified)
+    // Runs a schedule started live on the Schedules page, not in the session list.
+    const scheduled = schedules.runSessions()
     return json(
       rows.map((s) => {
         const runStatus = statuses[s.sessionId]
-        const row = driven.has(s.sessionId) ? { ...s, razh: true } : s
+        const flagged = scheduled.has(s.sessionId) ? { ...s, scheduled: true } : s
+        const row = driven.has(s.sessionId) ? { ...flagged, razh: true } : flagged
         // Our own runs spawn a CLI process too; only foreign processes count as "live elsewhere".
         return runStatus ? { ...row, livePid: undefined, runStatus, ...flags[s.sessionId] } : row
       }),

@@ -27,6 +27,8 @@ export type SessionRow = {
   archived?: boolean
   /** RAZH has driven this session at least once (started or resumed here). */
   razh?: boolean
+  /** A schedule's run: it lives on the Schedules page, not in the session list. */
+  scheduled?: boolean
 }
 
 export type Block =

@@ -16,6 +16,7 @@ import { EmptyState } from '@/components/EmptyState'
 import { RazhMark } from '@/components/RazhMark'
 import { Segmented, type SegmentOption } from '@/components/Segmented'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { useInView } from '@/hooks/useInView'
 import { api } from '@/lib/api'
 import { useCommand } from '@/lib/commands'
 import { projectName, timeAgo } from '@/lib/format'
@@ -216,23 +217,25 @@ export function SessionList({ selected, onSelect }: { selected?: string; onSelec
   )
 
   const pendings = usePendingSessions()
+  // A schedule's runs live on the Schedules page, so the list stays the user's own sessions.
+  const listedRows = useMemo(() => sessions.data?.filter((s) => !s.scheduled), [sessions.data])
   const groups = useMemo(() => {
     const byProject = new Map<string, SessionRow[]>()
     // Sessions opened here (New session, Clear) list at once, before their transcript is on disk and polled.
     const listed = new Set(sessions.data?.map((s) => s.sessionId))
     const fresh = sessions.data ? pendings.filter((p) => !listed.has(p.sessionId)).map(pendingRow) : []
-    for (const s of [...fresh, ...(sessions.data ?? [])]) {
+    for (const s of [...fresh, ...(listedRows ?? [])]) {
       if (!matches(s, q) || !keep(s, filter, pinned) || !!s.archived !== archivedView) continue
       const key = s.cwd ?? 'Unknown'
       byProject.set(key, [...(byProject.get(key) ?? []), s])
     }
     // Projects ordered by their most recent session.
     return [...byProject.entries()].sort((a, b) => b[1][0].lastModified - a[1][0].lastModified)
-  }, [sessions.data, pendings, q, filter, pinned, archivedView])
+  }, [sessions.data, listedRows, pendings, q, filter, pinned, archivedView])
 
   // Tooltips carry the counts the icon-only tabs cannot show.
-  const activeCount = sessions.data?.filter(isActive).length ?? 0
-  const pinnedCount = sessions.data?.filter((s) => pinned.has(s.sessionId)).length ?? 0
+  const activeCount = listedRows?.filter(isActive).length ?? 0
+  const pinnedCount = listedRows?.filter((s) => pinned.has(s.sessionId)).length ?? 0
   const tabs = FILTERS.map((f) => {
     const n = f.value === 'active' ? activeCount : f.value === 'pinned' ? pinnedCount : 0
     return n ? { ...f, label: `${f.label} (${n})` } : f
@@ -242,12 +245,7 @@ export function SessionList({ selected, onSelect }: { selected?: string; onSelec
   // The open session is read while the window is in view; activity that lands while away stays unread.
   const seen = useSeen()
   const openRow = sessions.data?.find((s) => s.sessionId === selected)
-  const [inView, setInView] = useState(() => document.visibilityState === 'visible')
-  useEffect(() => {
-    const onChange = () => setInView(document.visibilityState === 'visible')
-    document.addEventListener('visibilitychange', onChange)
-    return () => document.removeEventListener('visibilitychange', onChange)
-  }, [])
+  const inView = useInView()
   const openModified = openRow?.lastModified
   useEffect(() => {
     if (selected && openModified !== undefined && inView) markRead(selected, openModified)

@@ -38,3 +38,17 @@ test('turning a paused schedule back on starts from now', async () => {
   store.update(s.id, { enabled: true })
   expect(store.get(s.id)!.lastFireAt).toBeGreaterThanOrEqual(before)
 })
+
+test('run sessions are the runs on record: pruned runs and removed schedules give theirs back to the session list', async () => {
+  const store = createScheduleStore(join(await mkdtemp(join(tmpdir(), 'razh-schedules-')), 'schedules.json'))
+  const s = store.create(input)
+  store.fired(s.id, undefined, { status: 'skipped', firedAt: 1 })
+  for (let i = 0; i <= MAX_RUNS; i++) store.fired(s.id, undefined, { sessionId: `run-${i}`, firedAt: i, status: 'done' })
+  const runs = store.runSessions()
+  expect(runs.size).toBe(MAX_RUNS)
+  expect(runs.has(`run-${MAX_RUNS}`)).toBe(true)
+  expect(runs.has('run-0')).toBe(false)
+
+  store.remove(s.id)
+  expect(store.runSessions().size).toBe(0)
+})
