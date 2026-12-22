@@ -1,12 +1,14 @@
 import { homedir } from 'node:os'
 import { isAbsolute } from 'node:path'
 import { runner } from '../../app'
-import { claudeAction, claudeMcp, codexMcp, mcpPlaces, removeMcp, removeMcpEverywhere, type McpAction } from '../../tools/mcp'
+import { signingIn, startLogin } from '../../tools/login'
+import { claudeAction, claudeMcp, closeAllProbes, codexMcp, mcpPlaces, removeMcp, removeMcpEverywhere, type McpAction } from '../../tools/mcp'
+import { BusyError, reloadTools } from '../../tools/reload'
 import { removeSkill, revealSkill, scanSkills, skillFile, uninstallPlugin } from '../../tools/skills'
 import { body, errorMessage, json, text, type Route } from '../respond'
 import { isDir, UUID } from '../validate'
 
-const MCP_ACTIONS = ['reconnect', 'enable', 'disable', 'remove', 'remove-everywhere'] as const
+const MCP_ACTIONS = ['reconnect', 'enable', 'disable', 'remove', 'remove-everywhere', 'login'] as const
 
 /**
  * The folder the MCP & Skills page is about: a picked project, or the home
@@ -30,6 +32,8 @@ async function mcpList(cwd: string, live?: ReturnType<typeof runner.liveQuery>) 
     claude: claude.status === 'fulfilled' ? claude.value.map((s) => (s.plugin || s.scope === 'claudeai' ? s : { ...s, places: where.get(s.name) ?? [] })) : [],
     codex: codex.status === 'fulfilled' ? codex.value : [],
     errors: { claude: reason(claude), codex: reason(codex) },
+    // Sign-ins still waiting on the browser, so the page shows them and keeps looking.
+    signingIn: signingIn(),
   }
 }
 
@@ -59,7 +63,14 @@ export const toolRoutes: Route = async (req, url) => {
         // The name must be one this folder (or run) lists; its scope decides how it is removed.
         const entry = (await claudeMcp(ctx.cwd, ctx.live)).find((s) => s.name === name)
         if (!entry) return text('No server by that name here.', 404)
-        if (action === 'remove') await removeMcp('claude', name, entry.scope, ctx.cwd)
+        if (action === 'login') {
+          if (entry.status !== 'needs-auth') return text('This server does not need a sign-in.', 400)
+          const live = ctx.live
+          await startLogin(name, ctx.cwd, () => {
+            closeAllProbes()
+            live?.reconnectMcpServer(name).catch(() => {})
+          })
+        } else if (action === 'remove') await removeMcp('claude', name, entry.scope, ctx.cwd)
         else if (action === 'remove-everywhere') {
           if (entry.plugin || entry.scope === 'claudeai') return text('This server is not removable here.', 400)
           await removeMcpEverywhere(name)
@@ -70,6 +81,24 @@ export const toolRoutes: Route = async (req, url) => {
       return text(errorMessage(err), 502)
     }
     return json(await mcpList(ctx.cwd, ctx.live))
+  }
+
+  if (method === 'POST' && pathname === '/api/tools/reload') {
+    const b = await body(req)
+    const ctx = toolsContext(b?.cwd, b?.sessionId)
+    if (!ctx?.project) return text('Invalid request.', 400)
+    const id = b?.sessionId as string
+    const run = ctx.live && {
+      q: ctx.live,
+      busy: ['running', 'waiting'].includes(runner.statuses()[id]),
+      remote: !!runner.flags()[id]?.remote,
+      stop: () => runner.stop(id),
+    }
+    try {
+      return json({ reloaded: await reloadTools(ctx.cwd, run) })
+    } catch (err) {
+      return text(errorMessage(err), err instanceof BusyError ? 409 : 502)
+    }
   }
 
   if (method === 'GET' && pathname === '/api/skills') {

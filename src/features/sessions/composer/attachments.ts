@@ -1,9 +1,11 @@
 import type { Attached } from '../useLiveSession'
+import { API_IMAGE_LIMIT, fitImage } from './shrink'
 
-/** Mirrors the server's checks in `server/http/socket.ts` so a bad file is refused before it is read. */
+/** Mirrors the server's checks in `server/http/validate.ts` so a bad file is refused before it is read. */
 const MB = 1024 * 1024
 export const MAX_ATTACHMENTS = 10
-const MAX_IMAGE = 5 * MB
+/** Largest image picked; anything over the API's 5 MB is shrunk to fit before it is sent. */
+const MAX_IMAGE = 25 * MB
 const MAX_PDF = 10 * MB
 const MAX_TOTAL = 24 * MB
 export const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
@@ -31,7 +33,7 @@ export function pastedText(text: string, current: Attached[]): { added?: Attache
 
 export const accepts = (pdf: boolean) => [...IMAGE_TYPES, ...(pdf ? ['application/pdf'] : [])].join(',')
 
-function read(file: File) {
+function read(file: Blob) {
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => resolve(String(reader.result).replace(/^data:[^,]*,/, ''))
@@ -62,22 +64,27 @@ export async function toAttachments(files: File[], current: Attached[], pdf: boo
       break
     }
     if (file.size > (isPdf ? MAX_PDF : MAX_IMAGE)) {
-      problem ??= `${file.name} is over ${isPdf ? 10 : 5} MB.`
+      problem ??= `${file.name} is over ${isPdf ? 10 : 25} MB.`
       continue
     }
-    if (total + file.size > MAX_TOTAL) {
+    const blob = isImage ? await fitImage(file).catch(() => undefined) : file
+    if (!blob || (isImage && blob.size > API_IMAGE_LIMIT)) {
+      problem ??= `${file.name} could not be shrunk under 5 MB.`
+      continue
+    }
+    if (total + blob.size > MAX_TOTAL) {
       problem ??= 'Attachments are over 24 MB in total.'
       break
     }
-    total += file.size
+    total += blob.size
     added.push({
       id: crypto.randomUUID(),
       kind: isPdf ? 'pdf' : 'image',
       // Pasted screenshots arrive as "image.png"; number them so chips stay apart.
       name: file.name === 'image.png' ? `Image ${current.length + added.length + 1}` : file.name,
-      mediaType: file.type,
-      data: await read(file),
-      url: URL.createObjectURL(file),
+      mediaType: blob.type,
+      data: await read(blob),
+      url: URL.createObjectURL(blob),
     })
   }
   return { added, problem }

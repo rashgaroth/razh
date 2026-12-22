@@ -4,6 +4,7 @@ import IconSession from '~icons/solar/chat-round-dots-bold-duotone'
 import IconLayers from '~icons/solar/layers-minimalistic-bold-duotone'
 import IconCollapse from '~icons/solar/panel-right-close-bold-duotone'
 import IconGit from '~icons/solar/git-branch-bold-duotone'
+import IconTools from '~icons/solar/plug-circle-bold-duotone'
 import IconTerminal from '~icons/solar/programming-bold-duotone'
 import { EmptyState } from '@/components/EmptyState'
 import { Segmented } from '@/components/Segmented'
@@ -24,6 +25,7 @@ import { procsOf } from './terminal/procs'
 import { SkillsBox } from './SkillsBox'
 import { TerminalPanel } from './terminal/TerminalPanel'
 import { ThinkingBox } from './ThinkingBox'
+import { ToolsPanel } from './tools/ToolsPanel'
 import { TodoNote } from './TodoNote'
 import { useTodos } from './todos'
 import { useSessionContext } from './useSessionContext'
@@ -34,8 +36,8 @@ type ToolUse = Extract<Block, { type: 'tool_use' }>
 const ActivityBox = lazy(() => import('./ActivityBox'))
 const GitPanel = lazy(() => import('./git/GitPanel'))
 
-type Tab = 'session' | 'terminal' | 'git'
-const TABS: Tab[] = ['session', 'terminal', 'git']
+type Tab = 'session' | 'terminal' | 'git' | 'tools'
+const TABS: Tab[] = ['session', 'terminal', 'git', 'tools']
 const TAB_KEY = 'razh:context-tab'
 
 const isPrompt = (m: HistoryMessage) => m.type === 'user' && m.content.some((b) => b.type === 'text' && b.text.trim())
@@ -55,7 +57,8 @@ function pendingCommands(messages: HistoryMessage[], answered: Set<string>): Too
  * The right-hand column: what surrounds the conversation. The Session tab
  * holds the to-do note Claude left for the user, then its plan, skills, media, artifacts, latest thinking and changed
  * files, each box only when it has something to show; the Terminal tab the
- * session's shell and the commands Claude runs; the Git tab the repository.
+ * session's shell and the commands Claude runs; the Git tab the repository;
+ * the Skills & MCP tab what the session can use, with a reload.
  */
 export function SupportPanel({
   session,
@@ -101,7 +104,7 @@ export function SupportPanel({
   // Typed slash commands count as skills unless the CLI lists them as built-in (shares the composer's cache).
   const commands = useQuery({
     queryKey: ['commands', session?.cwd],
-    queryFn: () => api<{ name: string; builtin?: boolean }[]>(`/api/commands?sessionId=${session?.sessionId}&cwd=${encodeURIComponent(session!.cwd!)}`),
+    queryFn: () => api<{ name: string; description?: string; builtin?: boolean }[]>(`/api/commands?sessionId=${session?.sessionId}&cwd=${encodeURIComponent(session!.cwd!)}`),
     enabled: session?.provider === 'claude' && !!session.cwd,
     staleTime: 5 * 60_000,
   })
@@ -156,6 +159,7 @@ export function SupportPanel({
               badgeLabel: `${procs.running.length} running`,
             },
             { value: 'git', label: 'Git', icon: IconGit, iconClass: 'text-plan', badge: changes, badgeLabel: changes === 1 ? 'change' : 'changes' },
+            { value: 'tools', label: 'Skills & MCP', icon: IconTools, iconClass: 'box-icon [--h:225]' },
           ]}
         />
         <span className="flex-1" />
@@ -168,7 +172,9 @@ export function SupportPanel({
           <IconCollapse className="size-4" />
         </button>
       </header>
-      {tab === 'terminal' ? (
+      {tab === 'tools' ? (
+        <ToolsPanel key={session?.sessionId} session={session} commands={commands.data} />
+      ) : tab === 'terminal' ? (
         <TerminalPanel key={session?.sessionId} sessionId={session?.sessionId} cwd={session?.cwd} running={procs.running} ended={procs.ended} />
       ) : tab === 'git' ? (
         <Suspense fallback={<div className="flex-1" />}>

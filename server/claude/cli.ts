@@ -57,3 +57,8 @@ export function supportedCommands(cwd: string) {
   list.catch(() => commandCache.delete(cwd))
   return list
 }
+
+/** Drops the folder's cached commands, so the next list reads skills from disk again. */
+export function forgetCommands(cwd: string) {
+  commandCache.delete(cwd)
+}
