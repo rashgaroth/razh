@@ -55,13 +55,13 @@ export function McpBox({
   return (
     <Box icon={IconPlug} hue={HUE.output} title="MCP servers" meta={list && `${connected} of ${servers.length} connected`}>
       {loading ? (
-        <p className="px-3 pb-2.5 text-2xs text-ink-3">Looking for servers…</p>
+        <p className="px-3 py-2.5 text-2xs text-ink-3">Looking for servers…</p>
       ) : error ? (
-        <p className="px-3 pb-2.5 text-2xs text-error">{error}</p>
+        <p className="px-3 py-2.5 text-2xs text-error">{error}</p>
       ) : groups.length === 0 ? (
-        <p className="px-3 pb-2.5 text-2xs text-ink-3">{filter ? 'No server matches.' : 'No servers set up for this folder.'}</p>
+        <p className="px-3 py-2.5 text-2xs text-ink-3">{filter ? 'No server matches.' : 'No servers set up for this folder.'}</p>
       ) : (
-        <div className={cn(LIST_HEIGHT, 'overflow-y-auto overscroll-contain border-t border-hairline pb-1.5')}>
+        <div className={cn(LIST_HEIGHT, 'overflow-y-auto overscroll-contain pb-1.5')}>
           {groups.map((g) => (
             <section key={g.label} aria-label={g.label}>
               {/* Stays at the top while its rows scroll under it, so a long list keeps its bearings. */}

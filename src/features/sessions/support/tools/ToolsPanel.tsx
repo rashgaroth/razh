@@ -11,9 +11,7 @@ import { Box } from '../Box'
 import { HUE } from '../hue'
 import { McpBox } from './McpBox'
 import { matches, type McpList } from './servers'
-
-/** A command from `/api/commands`; built-in ones are Claude Code's own, the rest are skills. */
-type Command = { name: string; description?: string; builtin?: boolean }
+import { skillOf, type Command } from './skills'
 
 /**
  * The Skills & MCP tab: what this session can use, a filter over both lists,
@@ -45,7 +43,7 @@ export function ToolsPanel({ session, commands }: { session?: SessionRow; comman
   })
 
   const servers = (claude ? mcp.data?.claude : mcp.data?.codex) ?? []
-  const skills = (commands ?? []).filter((c) => !c.builtin).sort((a, b) => a.name.localeCompare(b.name))
+  const skills = (commands ?? []).filter((c) => !c.builtin).map(skillOf).sort((a, b) => a.name.localeCompare(b.name))
   const shownSkills = skills.filter((s) => matches(filter, s.name, s.description))
   const note = reload.isError
     ? apiError(reload.error)
@@ -109,14 +107,17 @@ export function ToolsPanel({ session, commands }: { session?: SessionRow; comman
       {claude && (
         <Box icon={IconSkill} hue={HUE.skills} title="Skills" meta={commands && `${skills.length} available`}>
           {!commands ? (
-            <p className="px-3 pb-2.5 text-2xs text-ink-3">Looking for skills…</p>
+            <p className="px-3 py-2.5 text-2xs text-ink-3">Looking for skills…</p>
           ) : shownSkills.length === 0 ? (
-            <p className="px-3 pb-2.5 text-2xs text-ink-3">{filter ? 'No skill matches.' : 'No skills for this folder.'}</p>
+            <p className="px-3 py-2.5 text-2xs text-ink-3">{filter ? 'No skill matches.' : 'No skills for this folder.'}</p>
           ) : (
-            <ul className="max-h-[min(24rem,48vh)] overflow-y-auto overscroll-contain border-t border-hairline py-1.5">
+            <ul className="max-h-[min(24rem,48vh)] overflow-y-auto overscroll-contain py-1.5">
               {shownSkills.map((s) => (
                 <li key={s.name} className="px-3 py-1.5">
-                  <p className="truncate font-mono text-2xs text-ink">/{s.name}</p>
+                  <p className="flex min-w-0 items-baseline gap-1.5">
+                    <span className="truncate font-mono text-2xs text-ink">/{s.name}</span>
+                    {s.from && <span className="shrink-0 text-2xs text-ink-3">{s.from}</span>}
+                  </p>
                   {s.description && <p className="mt-0.5 line-clamp-2 text-2xs leading-relaxed text-ink-3">{s.description}</p>}
                 </li>
               ))}
