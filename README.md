@@ -66,9 +66,9 @@ A schedule is a prompt that runs in a folder on a cron, each time in a new sessi
 
 ![A weekday schedule, its settings, and its last run's result](docs/screenshots/schedules.png)
 
-### Usage
+### Analytics
 
-What all of it would cost on the API, by day, model, project and session, for Claude and Codex together. Subscriptions bill differently; this is for knowing where the tokens went.
+Your own work first: time spent with RAZH in front of you, prompts sent and words written, per day and per project, so a long week is visible before it is felt. Prompts count from RAZH, from your phone over Remote Control, and from the terminal and desktop apps of Claude Code and Codex; focus time counts only in RAZH. Then what all of it would cost on the API, by day, model, project and session, for Claude and Codex together. Subscriptions bill differently; this is for knowing where the tokens went. One project filter narrows the whole page.
 
 ![The Usage page: daily spend, spend by model and project, and the most expensive sessions](docs/screenshots/analytics.png)
 
@@ -189,7 +189,7 @@ The context panel's Terminal tab opens a real shell for the session: your login 
 
 ### To-dos
 
-Every Claude run here also gets an in-process `todos` MCP server (`@Todos`). Its instructions tell Claude that when work is finished and something is left only the user can do (test a result, open a page, find an image, supply a key), it adds one short line per action to the chat's to-do note, besides saying it in the reply. The note sits on top of the context panel's Session tab; the Session segment carries the count of open items, and the panel toggle in the chat header shows a dot while the panel is hidden. Ticking an item strikes it through; Claude can tick items too once you say they are done. Codex runs do not get the tools.
+Every Claude run here also gets an in-process `todos` MCP server (`@Todos`). Its instructions tell Claude that when work is finished and something is left only the user can do (test a result, open a page, find an image, supply a key), it adds one short line per action to the chat's to-do note, besides saying it in the reply. The note sits on top of the context panel's Session tab; the Session segment carries the count of open items, and the panel toggle in the chat header shows a dot while the panel is hidden. Ticking an item strikes it through; Claude can tick items too once you say they are done. **clear ticked** drops the ticked items, holding **clear all** empties the note, and `/reset` empties it with the chat (`/clear` carries it over to the new session). Codex runs do not get the tools.
 
 ### Shortcuts
 
@@ -219,6 +219,7 @@ Shortcuts are one table (`src/app/hotkeys.ts`) the shell and the palette both re
 - A session that is still open in a terminal is shown read-only until you choose **Take over**, because two writers on one session drift apart.
 - RAZH's own CLI processes never count as a terminal. `bun --watch` reloads in the same process, so a run started before a reload lives on untracked; it reads as running while it finishes its turn, is ended once idle (on start and on every session list), and is ended at once when you send to its session again, so the new run is the only writer.
 - Analytics read `~/.claude/projects/**/*.jsonl`. The first index of a few GB takes seconds; after that only appended bytes are read. Costs are what the work would cost on the API, not what a subscription bills.
+- Work stats come from two places. Prompts typed on the phone (`clientPlatform: ios`), in the terminal (`entrypoint: cli`) or in the Claude desktop app are read from transcripts, history included. Codex prompts typed in its terminal UI (`originator: codex-tui`) or its desktop app are read from rollouts the same way; `codex exec` runs and subagent threads are left out, as are `claude -p` runs. Prompts sent from RAZH are recorded as they reach the socket, since a transcript cannot tell them from schedules and agent tasks; those and focus time start on the day this was installed. Focus time counts while the tab is visible and its window is in front, and stops after 5 minutes without input unless a session is running or waiting.
 
 ## Security model
 
@@ -269,7 +270,7 @@ The panel's header switches between **Session** (the boxes above) and **Git**. T
 | --- | --- |
 | `~/.claude/projects` | Claude Code transcripts (read; appended to when you send) |
 | `~/.codex/sessions` | Codex rollouts (read through `codex app-server` and for usage) |
-| `~/.razh/usage.db` | Usage index; safe to delete, it is rebuilt from transcripts |
+| `~/.razh/usage.db` | Usage index, rebuilt from transcripts if deleted; also the only copy of focus time and prompts sent from RAZH |
 | `~/.razh/pinned.json` | Pinned folders |
 | `~/.razh/schedules.json` | Schedules and their last 50 runs each |
 | `~/.razh/todos.json` | Each chat's to-do note |
@@ -300,7 +301,7 @@ src/features/workspaces/ Workspaces page: list/ (card grid, agent queue), detail
                         (header and tabs), chat/ (agents beside their chat),
                         tasks/ (tasks and notes), agents/, inbox/ (WhatsApp)
 src/features/schedules/ Schedules page
-src/features/analytics/ Usage page and per-session cost
+src/features/analytics/ Analytics page (work, spend) and per-session cost
 src/features/tools/     MCP & Skills page
 src/features/settings/  Settings
 src/components/         Shared components and shadcn/ui in ui/

@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { HistoryMessage, Provider } from '@/lib/types'
-import { listen, send as wsSend, subscribe, type Approval, type Attached, type Compaction, type PermissionMode, type Phase, type RunStatus } from '@/lib/ws'
+import { listen, send as wsSend, subscribe, type Approval, type Attached, type Compaction, type PermissionMode, type Phase, type RunStatus, type SubAgent } from '@/lib/ws'
 import { startOptions } from './new/pending'
 import { textOf, undelivered } from './timeline'
 
@@ -29,6 +29,8 @@ type LiveState = {
   remote?: string
   /** The latest compaction, from its start until the chat lets it go. */
   compaction?: Compaction
+  /** Subagents of the latest turn, for the agent tabs. */
+  agents: SubAgent[]
 }
 
 export type { Attached } from '@/lib/ws'
@@ -45,7 +47,7 @@ export type SendOptions = {
   newSession?: NewSessionOptions
 }
 
-const initial = (status: RunStatus = 'idle'): LiveState => ({ status, tail: [], draft: '', approvals: [] })
+const initial = (status: RunStatus = 'idle'): LiveState => ({ status, tail: [], draft: '', approvals: [], agents: [] })
 
 /** The last mode each session reported in this tab, and the one plan mode returns to. */
 const seenModes = new Map<string, { mode: PermissionMode; afterPlan?: PermissionMode }>()
@@ -157,6 +159,9 @@ export function useLiveSession(sessionId: string | undefined, provider: Provider
           setState((s) => ({ ...s, compaction: { ...c, since: c.since ?? s.compaction?.since } }))
           break
         }
+        case 'agents':
+          setState((s) => ({ ...s, agents: e.agents }))
+          break
         case 'moved':
           // `/clear` (here or from a phone) continues in a new session; the open view follows it.
           void queryClient.invalidateQueries({ queryKey: ['sessions'] })

@@ -17,6 +17,7 @@ import type { Verdict } from '../agents/reach'
 import { APP_DIR } from '../core/guard'
 import { query } from './query'
 import { slimBlock, type Block } from './sessions'
+import { applyTask, keepRunning, type SubAgent } from './subagents'
 
 /**
  * One live Agent SDK `query()` per session, fed by a push queue so the
@@ -96,6 +97,8 @@ export type ServerEvent =
     }
   /** `/clear` (from here or a phone) moved the run to a new session id; the view follows it there. */
   | { type: 'moved'; sessionId: string; to: string }
+  /** The subagents of the run's latest turn (and any still running from before), whole on every change. */
+  | { type: 'agents'; sessionId: string; agents: SubAgent[] }
 
 export type Decision = {
   id: string
@@ -173,6 +176,8 @@ type Run = {
   compacting?: number
   /** Started by the scheduler: it ends as soon as its turn does, and a message typed into the session later resumes it. */
   scheduled?: boolean
+  /** Subagents of the latest turn, for the chat's agent tabs. */
+  agents: SubAgent[]
 }
 
 /**
@@ -341,6 +346,15 @@ export function createRunner(
   }
 
   function forward(sessionId: string, run: Run, msg: SDKMessage) {
+    // Subagents report through task messages; their tabs read the rest from their own transcripts.
+    if (msg.type === 'system' && msg.subtype.startsWith('task_')) {
+      const next = applyTask(run.agents, msg)
+      if (next !== run.agents) {
+        run.agents = next
+        publish(sessionId, { type: 'agents', sessionId, agents: next })
+      }
+      return
+    }
     // Subagent traffic stays out of the main transcript view.
     if ('parent_tool_use_id' in msg && msg.parent_tool_use_id) return
 
@@ -468,6 +482,8 @@ export function createRunner(
         allowDangerouslySkipPermissions: canBypass,
         systemPrompt: { type: 'preset', preset: 'claude_code', append: agent ? `${VIEWER_HINT}\n\n${agent.append}` : VIEWER_HINT },
         includePartialMessages: true,
+        // A line on what each subagent is doing, for its tab; nobody watches a schedule's or an agent's run.
+        ...(!opts.scheduled && !agent && { agentProgressSummaries: true }),
         ...(mcpServers && { mcpServers, allowedTools: ['mcp__scheduler__list_schedules', 'mcp__todos__add_todos', 'mcp__todos__list_todos', 'mcp__todos__complete_todo'] }),
         // User settings are left out so their allow rules cannot wave a merge or a deploy past the agent policy, and
         // no MCP server or claude.ai connector is loaded: the policy would deny them anyway, after they cost context.
@@ -541,6 +557,7 @@ export function createRunner(
       effort: opts.effort ?? '',
       pending,
       scheduled: opts.scheduled,
+      agents: [],
     }
     runs.set(sessionId, run)
 
@@ -653,6 +670,12 @@ export function createRunner(
     if (!fresh && run.agent) run.agent = agentFor(sessionId) ?? run.agent
     await applyPick(run, opts)
     if (opts.permissionMode) await applyMode(sessionId, run, opts.permissionMode)
+    // A new prompt closes the last turn's finished agent tabs.
+    const agents = keepRunning(run.agents)
+    if (agents !== run.agents) {
+      run.agents = agents
+      publish(sessionId, { type: 'agents', sessionId, agents })
+    }
     setStatus(sessionId, run, 'running')
     run.push(userMessage(text, opts.attachments))
   }
@@ -793,6 +816,7 @@ export function createRunner(
       { type: 'status', sessionId, status: run.status, error: run.error, ...modeFields(sessionId, run.mode) },
       ...(run.remote ? [{ type: 'remote' as const, sessionId, url: run.remote }] : []),
       ...(run.compacting !== undefined ? [{ type: 'compact' as const, sessionId, state: 'running' as const, since: run.compacting }] : []),
+      ...(run.agents.length ? [{ type: 'agents' as const, sessionId, agents: run.agents }] : []),
       ...[...run.pending.values()].map(({ resolve: _r, suggestions: _s, ...approval }) => ({
         type: 'approval' as const,
         sessionId,

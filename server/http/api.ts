@@ -11,6 +11,7 @@ import { todoRoutes } from './routes/todos'
 import { toolRoutes } from './routes/tools'
 import { usageRoutes } from './routes/usage'
 import { whatsappRoutes } from './routes/whatsapp'
+import { workRoutes } from './routes/work'
 import { workspaceRoutes } from './routes/workspaces'
 
 /** The REST API under `/api/`: the token bootstrap, then each route module in turn. */
@@ -19,6 +20,7 @@ const ROUTES: Route[] = [
   sessionRoutes,
   accountRoutes,
   usageRoutes,
+  workRoutes,
   fileRoutes,
   gitRoutes,
   toolRoutes,

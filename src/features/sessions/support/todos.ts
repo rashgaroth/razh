@@ -41,6 +41,11 @@ export function useTodoActions(sessionId: string) {
     onMutate: (id) => change((list) => list.filter((t) => t.id !== id)),
     ...settle,
   })
+  const clearAll = useMutation({
+    mutationFn: () => call('?all', 'DELETE'),
+    onMutate: () => change(() => []),
+    ...settle,
+  })
   const clearDone = useMutation({
     mutationFn: () => call('', 'DELETE'),
     onMutate: () => change((list) => list.filter((t) => !t.done)),
@@ -50,5 +55,6 @@ export function useTodoActions(sessionId: string) {
     toggle: (id: string, done: boolean) => toggle.mutate({ id, done }),
     remove: (id: string) => remove.mutate(id),
     clearDone: () => clearDone.mutate(),
+    clearAll: () => clearAll.mutate(),
   }
 }

@@ -18,11 +18,33 @@ export type ServerEvent = { sessionId: string } & (
   | { type: 'moved'; to: string }
   /** Claude Code compacting the conversation: from its start until done (with sizes) or failed. */
   | ({ type: 'compact' } & Compaction)
+  /** The subagents of the run's latest turn (and any still running from before), whole on every change. */
+  | { type: 'agents'; agents: SubAgent[] }
   /** The session shell's output; `replay` carries everything kept so far, for a view that just attached. */
   | { type: 'term-data'; data: string; replay?: boolean }
   /** The session shell ended (typed `exit`, killed, or its process died). */
   | { type: 'term-exit'; code: number | null }
 )
+
+/** A subagent Claude spawned (mirrors `server/claude/subagents.ts`); its id names its transcript. */
+export type SubAgent = {
+  id: string
+  toolUseId?: string
+  /** Its subagent type, e.g. Explore or Plan. */
+  type?: string
+  /** What it was asked to do. */
+  description: string
+  /** What it is doing now, in the present tense. */
+  activity?: string
+  /** The CLI's short summary of its work so far, or its result once done. */
+  summary?: string
+  status: 'running' | 'completed' | 'failed' | 'stopped'
+  startedAt: number
+  endedAt?: number
+  lastTool?: string
+  toolUses: number
+  tokens: number
+}
 
 /** A compaction as the chat shows it; the CLI reports no progress between start and end. */
 export type Compaction = {

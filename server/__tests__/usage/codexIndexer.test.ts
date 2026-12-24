@@ -42,3 +42,31 @@ test('codex rollouts: fallback events, records win, no double count, incremental
   await ix.run()
   expect(ix.progress.bytesRead).toBe(0)
 })
+
+test('codex rollouts: prompts typed in the terminal UI and the desktop app are counted, once', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'razh-codex-prompts-'))
+  mkdirSync(join(root, '2026', '12'), { recursive: true })
+  const metaOf = (id: string, payload: object) => L({ timestamp: '2026-12-01T10:00:00Z', type: 'session_meta', payload: { id, cwd: '/tmp/p', ...payload } })
+  const said = (id: string, text: string) =>
+    L({ timestamp: '2026-12-01T10:00:05Z', type: 'event_msg', payload: { type: 'item_completed', item: { type: 'UserMessage', id, content: [{ type: 'text', text }] } } })
+  const old = (text: string) => L({ timestamp: '2026-12-01T10:00:06Z', ordinal: 7, type: 'event_msg', payload: { type: 'user_message', message: text } })
+  const write = (name: string, lines: string[]) => writeFileSync(join(root, '2026', '12', name), [...lines, ''].join('\n'))
+  write('tui.jsonl', [metaOf('t-tui', { originator: 'codex-tui', thread_source: 'user' }), said('m1', 'fix the flaky test'), metaOf('t-tui', { originator: 'Codex Desktop' })])
+  write('desktop.jsonl', [metaOf('t-desk', { originator: 'Codex Desktop', thread_source: 'user' }), old('ship it')])
+  // Item ids repeat across threads; a resumed rollout replays its own items.
+  write('desktop2.jsonl', [metaOf('t-desk2', { originator: 'Codex Desktop', thread_source: 'user' }), said('m1', 'same id other thread'), said('m1', 'same id other thread')])
+  write('razh.jsonl', [metaOf('t-razh', { originator: 'razh' }), said('m2', 'counted by the socket')])
+  write('exec.jsonl', [metaOf('t-exec', { originator: 'codex_exec' }), said('m3', 'scripted run')])
+  write('sub.jsonl', [metaOf('t-sub', { originator: 'Codex Desktop', thread_source: 'subagent' }), said('m4', 'guardian check')])
+
+  const db = openDb(':memory:')
+  const ix = createCodexIndexer(db, root)
+  await ix.run()
+  await ix.run()
+  const rows = db.query<{ session_id: string; source: string; words: number; provider: string }, []>('SELECT session_id, source, words, provider FROM prompts ORDER BY session_id').all()
+  expect(rows).toEqual([
+    { session_id: 't-desk', source: 'desktop', words: 2, provider: 'codex' },
+    { session_id: 't-desk2', source: 'desktop', words: 4, provider: 'codex' },
+    { session_id: 't-tui', source: 'terminal', words: 4, provider: 'codex' },
+  ])
+})

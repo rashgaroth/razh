@@ -33,6 +33,13 @@ const usdFmt = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'US
 const usdSmall = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 3, maximumFractionDigits: 3 })
 const compactFmt = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 })
 
+/** A span of seconds as hours and minutes: `6h 40m`, `25m`, `0m`. */
+export function hours(seconds: number) {
+  const m = Math.floor(seconds / 60)
+  const h = Math.floor(m / 60)
+  return h ? `${h}h ${m % 60}m` : `${m}m`
+}
+
 /** Dollars with cents; sub-dollar amounts keep a third digit so small turns stay readable. */
 export function usd(n: number) {
   return n > 0 && n < 1 ? usdSmall.format(n) : usdFmt.format(n)

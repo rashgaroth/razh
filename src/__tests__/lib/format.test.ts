@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { projectName, shortPath, timeAgo } from '@/lib/format'
+import { hours, projectName, shortPath, timeAgo } from '@/lib/format'
 
 test('timeAgo picks the largest fitting unit', () => {
   const now = 1_000_000_000_000
@@ -26,4 +26,10 @@ test('money, tokens and model names', async () => {
   expect(modelName('gpt-6-astra')).toBe('GPT-6 Astra')
   expect(modelName('gpt-5.5')).toBe('GPT-5.5')
   expect(modelName('codex-auto-review')).toBe('codex-auto-review')
+})
+
+test('hours shows minutes until there is a whole hour', () => {
+  expect(hours(59)).toBe('0m')
+  expect(hours(25 * 60)).toBe('25m')
+  expect(hours(6 * 3600 + 40 * 60 + 30)).toBe('6h 40m')
 })

@@ -1,8 +1,8 @@
 import { renameSession, type PermissionMode } from '@anthropic-ai/claude-agent-sdk'
-import { codex, codexThreads, contextScanner, limits, runner, schedules } from '../../app'
+import { codex, codexThreads, contextScanner, limits, runner, schedules, todos } from '../../app'
 import { supportedCommands, supportedModels } from '../../claude/cli'
 import type { RunStatus } from '../../claude/runner'
-import { isLiveElsewhere, listAllSessions, manageSession, readSessionMessages, resetSession } from '../../claude/sessions'
+import { isLiveElsewhere, listAllSessions, manageSession, readSessionMessages, readSubagentMessages, resetSession } from '../../claude/sessions'
 import type { Mode as CodexMode } from '../../codex/runner'
 import { codexWindow } from '../../codex/window'
 import { getImage } from '../../core/images'
@@ -46,6 +46,8 @@ export const sessionRoutes: Route = async (req, url) => {
       const done = await resetSession(sessionId)
       // The stopped CLI may still write to the id as it shuts down, leaving a transcript with no folder in it.
       if (done.cwd) runner.knowFolder(sessionId, done.cwd)
+      // The chat starts over, so what it left for the user to do goes with it.
+      todos.clear(sessionId)
       return json(done)
     } catch (err) {
       return json({ error: errorMessage(err) }, 404)
@@ -141,6 +143,13 @@ export const sessionRoutes: Route = async (req, url) => {
     const provider = url.searchParams.get('provider') ?? 'claude'
     if (!isProvider(provider)) return json({ error: 'Unknown provider.' }, 400)
     return json(provider === 'codex' ? await codexThreads.history(messages[1]) : await readSessionMessages(messages[1]))
+  }
+
+  // A subagent's id becomes a file name inside the SDK, so only its own short id shape is let through.
+  const agent = pathname.match(/^\/api\/sessions\/([0-9a-f-]{36})\/agents\/([\w-]{1,64})\/messages$/)
+  if (method === 'GET' && agent) {
+    const list = await readSubagentMessages(agent[1], agent[2])
+    return list.length ? json(list) : json({ error: 'No transcript for this agent yet.' }, 404)
   }
 
   const image = pathname.match(/^\/api\/images\/([0-9a-f]{32})$/)

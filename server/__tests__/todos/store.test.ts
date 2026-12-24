@@ -36,3 +36,16 @@ test('a note follows its chat to the session it continues in', async () => {
   expect(store.list('old')).toEqual([])
   expect(store.list('new').map((t) => t.text)).toEqual(['Test the login on staging'])
 })
+
+test('clear empties a note, open and ticked items alike, and it stays empty on disk', async () => {
+  const file = join(await mkdtemp(join(tmpdir(), 'razh-todos-')), 'todos.json')
+  const store = createTodoStore(file)
+  const [a] = store.add('s1', ['One', 'Two'])
+  store.setDone('s1', a!.id, true)
+  store.add('s2', ['Other chat'])
+
+  expect(store.clear('s1')).toBe(2)
+  expect(store.clear('s1')).toBe(0)
+  expect(createTodoStore(file).list('s1')).toEqual([])
+  expect(createTodoStore(file).list('s2')).toHaveLength(1)
+})

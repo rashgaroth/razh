@@ -1,4 +1,4 @@
-import type { HistoryMessage } from '@/lib/types'
+import type { Block, HistoryMessage } from '@/lib/types'
 
 /** A message's text blocks joined, used to match an optimistic prompt to its transcript copy. */
 export const textOf = (m: HistoryMessage) =>
@@ -40,4 +40,11 @@ export function mergeTimeline(disk: HistoryMessage[], tail: HistoryMessage[]) {
 export function undelivered(disk: HistoryMessage[], tail: HistoryMessage[]) {
   const local = tail.filter((m) => m.uuid.startsWith('local-'))
   return new Set(mergeTimeline(disk, local).slice(disk.length).map((m) => m.uuid))
+}
+
+/** Every tool result in `messages`, by the id of the call it answers. */
+export function resultsOf(messages: HistoryMessage[]) {
+  const results = new Map<string, Extract<Block, { type: 'tool_result' }>>()
+  for (const m of messages) for (const b of m.content) if (b.type === 'tool_result') results.set(b.tool_use_id, b)
+  return results
 }

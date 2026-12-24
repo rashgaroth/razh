@@ -1,6 +1,6 @@
 import type { PermissionMode } from '@anthropic-ai/claude-agent-sdk'
 import type { ServerWebSocket, WebSocketHandler } from 'bun'
-import { codex, runner, runners } from '../app'
+import { codex, runner, runners, work } from '../app'
 import type { Effort, ServerEvent } from '../claude/runner'
 import { topic, turns } from '../events'
 import { errorMessage } from './respond'
@@ -114,6 +114,8 @@ async function onClientMessage(ws: ServerWebSocket<undefined>, raw: string) {
             // Rebuilt field by field: the runner spreads it into the run's start options, and only the scheduler may set `scheduled`.
             newSession: ns && { cwd: ns.cwd, model: ns.model, effort: ns.effort, permissionMode: ns.permissionMode },
           })
+        // The one place a person's prompt arrives; schedules and agents send through the runner directly.
+        work.recordPrompt(sessionId, provider, msg.text)
         return
       }
     }

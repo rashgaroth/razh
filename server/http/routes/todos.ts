@@ -2,7 +2,7 @@ import { todos } from '../../app'
 import { body, json, type Route } from '../respond'
 import { UUID } from '../validate'
 
-/** A chat's to-do note: read it, tick items, remove one, or clear the ticked ones. */
+/** A chat's to-do note: read it, tick items, remove one, or clear the ticked ones (`?all` clears every item). */
 export const todoRoutes: Route = async (req, url) => {
   const m = url.pathname.match(/^\/api\/todos\/([^/]+)(?:\/([^/]+))?$/)
   if (!m) return undefined
@@ -11,7 +11,7 @@ export const todoRoutes: Route = async (req, url) => {
   const { method } = req
 
   if (method === 'GET' && !id) return json(todos.list(sessionId))
-  if (method === 'DELETE' && !id) return json({ removed: todos.clearDone(sessionId) })
+  if (method === 'DELETE' && !id) return json({ removed: url.searchParams.has('all') ? todos.clear(sessionId) : todos.clearDone(sessionId) })
   if (method === 'PATCH' && id) {
     const done = (await body<{ done?: unknown }>(req))?.done
     if (typeof done !== 'boolean') return json({ error: 'Invalid body.' }, 400)

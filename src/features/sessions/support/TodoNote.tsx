@@ -1,4 +1,5 @@
 import IconClose from '~icons/solar/close-linear'
+import { useHold } from '@/hooks/useHold'
 import { useTodoActions, type Todo } from './todos'
 
 /**
@@ -7,8 +8,11 @@ import { useTodoActions, type Todo } from './todos'
  * they were written; ticking one strikes it through, like on paper.
  */
 export function TodoNote({ sessionId, todos }: { sessionId: string; todos: Todo[] }) {
-  const { toggle, remove, clearDone } = useTodoActions(sessionId)
+  const { toggle, remove, clearDone, clearAll } = useTodoActions(sessionId)
   const left = todos.filter((t) => !t.done).length
+  // Clearing every item cannot be undone, so it takes a hold rather than a click.
+  const hold = useHold(clearAll)
+  const link = 'pressable font-hand text-[15px] text-note-ink-2 underline decoration-1 underline-offset-[3px] transition-colors duration-150 hover:text-note-ink'
 
   return (
     <section aria-label="Your to-dos" className="todo-note">
@@ -16,15 +20,17 @@ export function TodoNote({ sessionId, todos }: { sessionId: string; todos: Todo[
         <header className="todo-band flex items-baseline gap-2 px-3.5">
           <h3 className="font-hand text-[18px] text-note-ink">{left ? 'Your turn' : 'All done'}</h3>
           <span className="font-hand text-[15px] text-note-ink-2 tabular">{left ? `${left} left` : `${todos.length} ticked`}</span>
-          {left < todos.length && (
-            <button
-              type="button"
-              onClick={clearDone}
-              className="pressable ml-auto font-hand text-[15px] text-note-ink-2 underline decoration-1 underline-offset-[3px] transition-colors duration-150 hover:text-note-ink"
-            >
-              clear ticked
+          <span className="ml-auto flex items-baseline gap-3">
+            {left < todos.length && (
+              <button type="button" onClick={clearDone} className={link}>
+                clear ticked
+              </button>
+            )}
+            <button type="button" {...hold.handlers} title="Hold to clear every item" aria-label="Clear all items (hold)" className={`${link} relative`}>
+              <span aria-hidden className="absolute inset-x-[-2px] inset-y-0 rounded-sm bg-note-ink/15" style={hold.fill} />
+              clear all
             </button>
-          )}
+          </span>
         </header>
         <ul className="todo-lines px-3.5 pb-3">
           {todos.map((t) => (

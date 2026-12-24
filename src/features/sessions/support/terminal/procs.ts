@@ -1,3 +1,4 @@
+import { RUN_STATE } from '@/components/runState'
 import type { Block } from '@/lib/types'
 import { commandHint } from '../../blocks/shell'
 import type { Foreground, Shell } from '../useSessionContext'
@@ -15,13 +16,6 @@ export type Proc = {
   output?: string
 }
 
-/** Each state's word and dot color. */
-export const STATUS = {
-  running: { label: 'Running', dot: 'bg-running' },
-  completed: { label: 'Done', dot: 'bg-ink-3' },
-  failed: { label: 'Failed', dot: 'bg-error' },
-  stopped: { label: 'Stopped', dot: 'bg-ink-3' },
-} as const
 
 function since(ms: number | undefined, now: number) {
   if (!ms) return ''
@@ -51,7 +45,7 @@ export function procsOf(pending: ToolUse[], foreground: Foreground[], shells: Sh
     title: titleOf(s.description, s.command),
     command: s.command,
     status: s.status,
-    meta: s.status === 'running' ? since(s.startedAt, now) : STATUS[s.status].label,
+    meta: s.status === 'running' ? since(s.startedAt, now) : RUN_STATE[s.status].label,
     output: s.outputTail ?? s.summary ?? '',
   })
   return {

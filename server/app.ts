@@ -26,6 +26,7 @@ import { createTodoStore } from './todos/store'
 import { todoTools } from './todos/tools'
 import { createCodexIndexer } from './usage/codexIndexer'
 import { createIndexer } from './usage/indexer'
+import { createWork } from './usage/work'
 import { createSettings, openWorkspaceDb } from './workspace/db'
 import { createGuideWriter } from './workspace/guide'
 import { createItemStore } from './workspace/items'
@@ -44,6 +45,9 @@ export const folderTags = createFolderTags()
 export const usage = createIndexer()
 const codexUsage = createCodexIndexer(usage.db)
 void usage.run().then(() => codexUsage.run())
+
+/** Prompts sent from RAZH and the time spent watching it, for the Work part of Analytics. */
+export const work = createWork(usage.db)
 
 /** Re-indexes appended transcript bytes at most every 10s; an incremental pass takes milliseconds. */
 export async function freshUsage() {

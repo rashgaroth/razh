@@ -9,9 +9,11 @@ import {
   deleteSession,
   getSessionInfo,
   getSessionMessages,
+  getSubagentMessages,
   listSessions,
   unarchiveSession,
   type SDKSessionInfo,
+  type SessionMessage,
 } from '@anthropic-ai/claude-agent-sdk'
 
 export type SessionRow = SDKSessionInfo & {
@@ -132,15 +134,21 @@ export function slimBlock(block: Block): Block {
   return block
 }
 
+/** A transcript row as the chat reads it: its blocks slimmed, a plain string turned into one text block. */
+function toHistory(m: SessionMessage) {
+  const msg = m.message as { role?: string; model?: string; content?: string | Block[] }
+  const content = typeof msg.content === 'string' ? [{ type: 'text', text: msg.content }] : (msg.content ?? [])
+  return { uuid: m.uuid, type: m.type, model: msg.model, content: content.map(slimBlock) }
+}
+
 export async function readSessionMessages(sessionId: string) {
   const messages = await getSessionMessages(sessionId)
-  return messages
-    .filter((m) => m.parent_tool_use_id === null)
-    .map((m) => {
-      const msg = m.message as { role?: string; model?: string; content?: string | Block[] }
-      const content = typeof msg.content === 'string' ? [{ type: 'text', text: msg.content }] : (msg.content ?? [])
-      return { uuid: m.uuid, type: m.type, model: msg.model, content: content.map(slimBlock) }
-    })
+  return messages.filter((m) => m.parent_tool_use_id === null).map(toHistory)
+}
+
+/** A subagent's own conversation, from `subagents/agent-<id>.jsonl` beside the session's transcript. */
+export async function readSubagentMessages(sessionId: string, agentId: string, dir?: string) {
+  return (await getSubagentMessages(sessionId, agentId, { dir })).map(toHistory)
 }
 
 /**

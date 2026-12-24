@@ -2,6 +2,7 @@ import { statSync } from 'node:fs'
 import type { PermissionMode } from '@anthropic-ai/claude-agent-sdk'
 import { EFFORTS, type Attachment, type Effort } from '../claude/runner'
 import { SAFE_TYPES } from '../core/images'
+import type { ReportFilter } from '../usage/report'
 
 /** Checks for what arrives over HTTP and the socket. */
 
@@ -17,6 +18,21 @@ export const isCodexEffort = (v: unknown) => v === undefined || (typeof v === 's
 export const isClaudeEffort = (v: unknown) => v === undefined || EFFORTS.includes(v as Effort)
 /** Aliases (`opus`, `opus[1m]`), full ids and Codex model names. */
 export const MODEL_NAME = /^[\w.:[\]-]{1,100}$/
+
+/**
+ * The range, provider and project an analytics report is asked for
+ * (`?days=7|…|all&provider=&project=`), or the error to answer with.
+ */
+export function reportFilter(url: URL): ReportFilter | { error: string } {
+  const range = url.searchParams.get('days')
+  const days = range === 'all' || range === null ? null : Number(range)
+  if (days !== null && (!Number.isInteger(days) || days < 1 || days > 3650)) return { error: 'Invalid range.' }
+  const provider = url.searchParams.get('provider') ?? undefined
+  if (provider !== undefined && !isProvider(provider)) return { error: 'Unknown provider.' }
+  const project = url.searchParams.get('project') ?? undefined
+  if (project !== undefined && (!project.startsWith('/') || project.length > 4096)) return { error: 'Invalid project.' }
+  return { days, provider, project }
+}
 
 export function isDir(path: string) {
   try {

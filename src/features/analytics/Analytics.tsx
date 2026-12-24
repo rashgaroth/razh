@@ -3,21 +3,23 @@ import { AnimatePresence, motion } from 'motion/react'
 import { useMemo, useState } from 'react'
 import IconChart from '~icons/solar/chart-2-bold-duotone'
 import { EmptyState } from '@/components/EmptyState'
-import { Segmented } from '@/components/Segmented'
 import { ProviderIcon } from '@/components/ProviderIcon'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { Segmented } from '@/components/Segmented'
 import { api } from '@/lib/api'
 import { compact, modelName, projectName, shortPath, timeAgo, usd } from '@/lib/format'
 import type { Provider, SessionRow } from '@/lib/types'
 import { cn } from '@/lib/utils'
-import { DailyChart, type DailyRow } from './DailyChart'
+import { BarList } from './BarList'
+import { DailyChart } from './DailyChart'
+import { ProjectFilter } from './ProjectFilter'
+import { Work, type WorkReport } from './Work'
 
 type Totals = { input: number; output: number; cacheWrite: number; cacheRead: number; cost: number; unpriced: number; responses: number }
 
 type Report = {
   from: number
   totals: Totals & { sessions: number }
-  daily: DailyRow[]
+  daily: { day: string; model: string; cost: number; output: number }[]
   byModel: (Totals & { model: string; provider: Provider })[]
   byProject: (Totals & { cwd: string | null; sessions: number })[]
   topSessions: (Totals & { sessionId: string; provider: Provider; cwd: string | null; first: number; last: number })[]
@@ -45,56 +47,21 @@ const RANGES: { value: Range; label: string }[] = [
 const ease = [0.23, 1, 0.32, 1] as const
 const tokensOf = (t: Totals) => t.input + t.output + t.cacheWrite + t.cacheRead
 
-function BarList({
-  title,
-  rows,
-  ready,
-}: {
-  title: string
-  /** The range has loaded, so an empty list means no usage rather than not yet known. */
-  ready: boolean
-  rows: { key: string; label: string; sub?: string; value: number; detail: string; estimate?: boolean; unpriced?: boolean }[]
-}) {
-  const max = Math.max(0, ...rows.map((r) => r.value))
-  return (
-    <section>
-      <h2 className="pb-2 text-2xs font-medium tracking-wide text-ink-3 uppercase">{title}</h2>
-      {ready && rows.length === 0 && <EmptyState icon={IconChart} hue={225} title="No usage in this range" />}
-      <ul className="space-y-1">
-        {rows.map((r, i) => (
-          <Tooltip key={r.key}>
-            <TooltipTrigger asChild>
-          <li tabIndex={0} className="group relative grid grid-cols-[1fr_5.5rem] items-center gap-x-3 rounded-md px-2 py-1.5 outline-none hover:bg-paper-2 focus-visible:bg-paper-2">
-            <div className="min-w-0">
-              <p className="truncate text-xs font-medium">{r.label}</p>
-              {r.sub && <p className="truncate font-mono text-2xs text-ink-3">{r.sub}</p>}
-              <div className="mt-1 h-1.5 rounded-full bg-paper-3">
-                <motion.div
-                  className="h-full origin-left rounded-full bg-ink"
-                  initial={{ transform: 'scaleX(0)' }}
-                  animate={{ transform: `scaleX(${max ? r.value / max : 0})` }}
-                  transition={{ duration: 0.45, ease, delay: i * 0.03 }}
-                />
-              </div>
-            </div>
-            <span className={cn('text-right text-xs font-medium tabular', r.unpriced && 'text-ink-3')}>{r.unpriced ? 'No price' : money(r.value, !!r.estimate)}</span>
-          </li>
-            </TooltipTrigger>
-            <TooltipContent side="top">{r.detail}</TooltipContent>
-          </Tooltip>
-        ))}
-      </ul>
-    </section>
-  )
-}
-
 export function Analytics({ onOpenSession }: { onOpenSession: (id: string) => void }) {
   const [range, setRange] = useState<Range>(() => (localStorage.getItem('razh:usage-range') as Range | null) ?? '30')
   const [asTable, setAsTable] = useState(false)
   const [source, setSource] = useState<Source>(() => (localStorage.getItem('razh:usage-source') as Source | null) ?? 'all')
+  const [project, setProject] = useState<string | undefined>(() => localStorage.getItem('razh:usage-project') ?? undefined)
+  const query = new URLSearchParams({ days: range, ...(source === 'all' ? {} : { provider: source }), ...(project ? { project } : {}) }).toString()
   const report = useQuery({
-    queryKey: ['usage', range, source],
-    queryFn: () => api<Report>(`/api/usage?days=${range}${source === 'all' ? '' : `&provider=${source}`}`),
+    queryKey: ['usage', range, source, project],
+    queryFn: () => api<Report>(`/api/usage?${query}`),
+    placeholderData: (prev) => prev,
+    refetchInterval: 30_000,
+  })
+  const work = useQuery({
+    queryKey: ['work', range, source, project],
+    queryFn: () => api<WorkReport>(`/api/work?${query}`),
     placeholderData: (prev) => prev,
     refetchInterval: 30_000,
   })
@@ -109,19 +76,26 @@ export function Analytics({ onOpenSession }: { onOpenSession: (id: string) => vo
     for (const d of r?.daily ?? []) m.set(d.day, (m.get(d.day) ?? 0) + d.cost)
     return [...m.entries()].reverse()
   }, [r?.daily])
+  const modelsOn = (day: string) => (r?.daily ?? []).filter((d) => d.day === day).sort((a, b) => b.cost - a.cost)
 
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto flex max-w-5xl flex-col gap-8 px-8 pt-10 pb-12">
         <header className="flex flex-wrap items-end justify-between gap-4">
           <div className="space-y-1">
-            <h1 className="text-lg font-semibold">Usage</h1>
-            <p className="max-w-[65ch] text-xs text-ink-3">
-              Every Claude Code session on this Mac, priced at API list rates. A subscription bills differently, so read
-              these as what the work would cost on the API.
-            </p>
+            <h1 className="text-lg font-semibold">Analytics</h1>
+            <p className="max-w-[65ch] text-xs text-ink-3">Your own work in RAZH, then what every session on this Mac would cost on the API.</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+          <ProjectFilter
+            value={project}
+            projects={work.data?.projects ?? []}
+            onChange={(v) => {
+              setProject(v)
+              if (v) localStorage.setItem('razh:usage-project', v)
+              else localStorage.removeItem('razh:usage-project')
+            }}
+          />
           <Segmented
             label="Source"
             value={source}
@@ -142,6 +116,16 @@ export function Analytics({ onOpenSession }: { onOpenSession: (id: string) => vo
           />
           </div>
         </header>
+
+        {work.isError && <p className="text-xs text-error">Could not load work. {work.error.message}</p>}
+        <Work report={work.data} range={range} />
+
+        <div className="space-y-1 border-t border-hairline pt-8">
+          <h2 className="text-base font-semibold">Spend</h2>
+          <p className="max-w-[65ch] text-xs text-ink-3">
+            Priced at API list rates. A subscription bills differently, so read these as what the work would cost on the API.
+          </p>
+        </div>
 
         {report.isError && <p className="text-xs text-error">Could not load usage. {report.error.message}</p>}
 
@@ -204,7 +188,25 @@ export function Analytics({ onOpenSession }: { onOpenSession: (id: string) => vo
                 </table>
               </div>
             ) : (
-              <DailyChart key={range} rows={r.daily} from={r.from} />
+              <DailyChart
+                key={range}
+                rows={r.daily.map((d) => ({ day: d.day, value: d.cost }))}
+                from={r.from}
+                label="Daily spend"
+                format={(v) => usd(v).replace('.00', '')}
+                tip={(day, cost) => (
+                  <>
+                    <p className="tabular text-sm font-semibold text-ink">{usd(cost)}</p>
+                    {modelsOn(day).map((m) => (
+                      <p key={m.model} className="flex justify-between gap-4 text-ink-2 tabular">
+                        <span>{modelName(m.model)}</span>
+                        <span>{money(m.cost, /^(gpt|codex)-/.test(m.model))}</span>
+                      </p>
+                    ))}
+                    {cost === 0 && <p className="text-ink-3">No usage</p>}
+                  </>
+                )}
+              />
             ))}
         </section>
 
@@ -212,24 +214,26 @@ export function Analytics({ onOpenSession }: { onOpenSession: (id: string) => vo
           <BarList
             title="By model"
             ready={!!r}
+            empty="No usage in this range"
             rows={(r?.byModel ?? []).map((m) => ({
               key: m.model,
               label: modelName(m.model),
               value: m.cost,
-              estimate: m.provider === 'codex',
-              unpriced: m.unpriced === m.responses,
+              shown: m.unpriced === m.responses ? 'No price' : money(m.cost, m.provider === 'codex'),
+              muted: m.unpriced === m.responses,
               detail: `${compact(m.output)} output · ${compact(m.cacheRead)} cache read · ${compact(m.responses)} responses`,
             }))}
           />
           <BarList
             title="By project"
             ready={!!r}
+            empty="No usage in this range"
             rows={(r?.byProject ?? []).map((p) => ({
               key: p.cwd ?? 'unknown',
               label: projectName(p.cwd ?? undefined),
               sub: shortPath(p.cwd ?? undefined),
               value: p.cost,
-              estimate: source === 'codex',
+              shown: money(p.cost, source === 'codex'),
               detail: `${p.sessions} sessions · ${compact(p.output)} output tokens`,
             }))}
           />

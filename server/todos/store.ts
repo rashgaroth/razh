@@ -78,6 +78,15 @@ export function createTodoStore(file = join(APP_DIR, 'todos.json'), onChange: (s
       save(to)
       onChange(from)
     },
+    /** Empties the note (the Clear all button, and a reset chat); returns how many items went. */
+    clear(sessionId: string) {
+      const gone = notes[sessionId]?.length ?? 0
+      if (gone) {
+        notes[sessionId] = []
+        save(sessionId)
+      }
+      return gone
+    },
     /** Drops every ticked item; returns how many went. */
     clearDone(sessionId: string) {
       const note = notes[sessionId] ?? []

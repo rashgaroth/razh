@@ -18,6 +18,7 @@ import type { SessionRow } from '@/lib/types'
 import { CommandPalette } from './CommandPalette'
 import { hotkeyFor, type HotkeyId } from './hotkeys'
 import { Rail, type View } from './Rail'
+import { useFocusTime } from './useFocusTime'
 
 /** View and selected session live in the hash so reloads and back/forward keep your place. */
 function readHash(): { view: View; session?: string } {
@@ -46,6 +47,11 @@ export function Shell() {
   const sessions = useQuery({ queryKey: ['sessions'], queryFn: () => api<SessionRow[]>('/api/sessions') })
   const pending = getPending(session)
   const current: SessionRow | undefined = sessions.data?.find((s) => s.sessionId === session) ?? (pending && pendingRow(pending))
+  // Focus time goes to the session on screen: the Sessions chat or a schedule's run.
+  useFocusTime(
+    (view === 'sessions' || view === 'schedules') && session ? { sessionId: session, provider: current?.provider ?? 'claude' } : null,
+    sessions.data,
+  )
 
   // The session last open on the Sessions page, so a shortcut from another page returns to it.
   const lastSession = useRef<string>(undefined)

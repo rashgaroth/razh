@@ -4,6 +4,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { APP_DIR } from '../core/guard'
 import { PRICING_VERSION, codexCostOf, costOf } from './pricing'
+import { parsePrompt, type PromptRow } from './prompts'
 
 /**
  * Incremental usage index over Claude Code transcripts.
@@ -39,10 +40,23 @@ export function openDb(path = join(APP_DIR, 'usage.db')) {
     CREATE TABLE IF NOT EXISTS session_root (session_id TEXT PRIMARY KEY, root TEXT, first_ts INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS usage_session ON usage (session_id);
     CREATE INDEX IF NOT EXISTS usage_ts ON usage (ts);
+    CREATE TABLE IF NOT EXISTS prompts (
+      id TEXT PRIMARY KEY, session_id TEXT NOT NULL, provider TEXT NOT NULL, source TEXT NOT NULL, ts INTEGER NOT NULL, words INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS prompts_ts ON prompts (ts);
+    CREATE TABLE IF NOT EXISTS focus (ts INTEGER NOT NULL, session_id TEXT, provider TEXT, seconds INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS focus_ts ON focus (ts);
   `)
   // Phase 2 added Codex rows; older databases get the column with Claude as the default.
   const cols = db.query<{ name: string }, []>('PRAGMA table_info(usage)').all()
   if (!cols.some((c) => c.name === 'provider')) db.exec("ALTER TABLE usage ADD COLUMN provider TEXT NOT NULL DEFAULT 'claude'")
+  // Prompts came after usage: read every transcript again once so their history is indexed too (usage rows are upserts).
+  if (!db.query("SELECT 1 FROM meta WHERE key = 'prompts'").get()) {
+    db.transaction(() => {
+      db.exec('DELETE FROM files')
+      db.exec("INSERT INTO meta (key, value) VALUES ('prompts', '1')")
+    })()
+  }
   return db
 }
 
@@ -103,6 +117,9 @@ export function parseLine(line: string): Row | null {
   }
 }
 
+/** A row as `$name` bindings for a named-parameter statement. */
+const named = (row: object) => Object.fromEntries(Object.entries(row).map(([k, v]) => [`$${k}`, v])) as never
+
 async function listJsonl(dir: string): Promise<string[]> {
   try {
     const entries = await readdir(dir, { recursive: true, withFileTypes: true })
@@ -132,11 +149,14 @@ export function createIndexer(db = openDb(), root = PROJECTS) {
     ON CONFLICT(session_id) DO UPDATE SET root = excluded.root, first_ts = excluded.first_ts
     WHERE excluded.first_ts < session_root.first_ts
   `)
-  const writeBatch = db.transaction((rows: Row[], path: string, offset: number) => {
+  const addPrompt = db.query(`INSERT OR IGNORE INTO prompts (id, session_id, provider, source, ts, words)
+    VALUES ($id, $session_id, $provider, $source, $ts, $words)`)
+  const writeBatch = db.transaction((rows: Row[], prompts: PromptRow[], path: string, offset: number) => {
     for (const r of rows) {
-      upsert.run(Object.fromEntries(Object.entries(r).map(([k, v]) => [`$${k}`, v])) as never)
+      upsert.run(named(r))
       setRoot.run(r.session_id, r.cwd, r.ts)
     }
+    for (const p of prompts) addPrompt.run(named(p))
     setOffset.run(path, offset)
   })
 
@@ -180,11 +200,14 @@ export function createIndexer(db = openDb(), root = PROJECTS) {
     if (end < 0) return // No complete line yet.
     const text = new TextDecoder().decode(bytes.subarray(0, end))
     const rows: Row[] = []
+    const prompts: PromptRow[] = []
     for (const line of text.split('\n')) {
       const row = parseLine(line)
       if (row) rows.push(row)
+      const prompt = row ? null : parsePrompt(line)
+      if (prompt) prompts.push(prompt)
     }
-    writeBatch(rows, path, offset + end + 1)
+    writeBatch(rows, prompts, path, offset + end + 1)
     progress.bytesRead += end + 1
   }
 
