@@ -3,13 +3,9 @@ import { api } from '@/lib/api'
 import type { SessionRow } from '@/lib/types'
 import { Composer } from '../composer/Composer'
 import { addPending, getPending } from '../new/pending'
+import { loadPrefs } from '../new/prefs'
+import { carriedMode } from '../useLiveSession'
 import type { Timeline } from '../useSessionTimeline'
-
-/** The mode a fresh session keeps from this one: plan mode's return mode while planning, else the mode itself. */
-function carriedMode(mode: string | undefined, afterPlan: string | undefined) {
-  const m = mode === 'plan' ? (afterPlan ?? 'default') : (mode ?? 'default')
-  return m === 'acceptEdits' || m === 'bypassPermissions' ? m : 'default'
-}
 
 /**
  * The composer of an open session, wired to its run: sending (a session opened
@@ -66,7 +62,7 @@ export function SessionComposer({
           ? (pick) => {
               const sessionId = crypto.randomUUID()
               // The fresh session keeps this one's permission mode (the one plan mode returns to, if planning), model and effort.
-              const permissionMode = carriedMode(live.mode, live.afterPlan)
+              const permissionMode = carriedMode(live.mode, live.afterPlan) ?? loadPrefs().mode
               addPending({ sessionId, provider: 'claude', cwd: session.cwd!, permissionMode, ...pick, prompt: '', createdAt: Date.now() })
               onOpenSession(sessionId)
             }
@@ -83,7 +79,7 @@ export function SessionComposer({
                   body: JSON.stringify({ sessionId: id }),
                 })
                 // Same id, nothing in it: the next message starts a fresh transcript here, in the same mode, model and effort.
-                const permissionMode = carriedMode(live.mode, live.afterPlan)
+                const permissionMode = carriedMode(live.mode, live.afterPlan) ?? loadPrefs().mode
                 addPending({ sessionId: id, provider: 'claude', cwd: cwd ?? session.cwd ?? '', permissionMode, ...pick, prompt: '', createdAt: Date.now() })
                 live.reset()
                 queryClient.setQueryData(['messages', id], [])

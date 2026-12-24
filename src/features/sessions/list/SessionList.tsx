@@ -3,13 +3,10 @@ import { AnimatePresence, motion } from 'motion/react'
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
 import IconDown from '~icons/solar/alt-arrow-down-bold-duotone'
 import IconArchive from '~icons/solar/archive-bold-duotone'
-import IconInbox from '~icons/solar/inbox-bold-duotone'
 import IconSearch from '~icons/solar/magnifer-bold-duotone'
 import IconPin from '~icons/solar/pin-bold-duotone'
 import IconAsk from '~icons/solar/question-circle-bold'
 import IconApproval from '~icons/solar/shield-warning-bold'
-import IconActive from '~icons/solar/play-circle-bold-duotone'
-import IconAll from '~icons/solar/widget-bold-duotone'
 import IconClaude from '~icons/simple-icons/claude'
 import IconCodex from '~icons/simple-icons/openai'
 import { EmptyState } from '@/components/EmptyState'
@@ -30,30 +27,23 @@ import { ProviderIcon } from '@/components/ProviderIcon'
 import { tagOf, useFolderTags } from './folderTags'
 import { GroupMenu, SessionMenu, type ManageAction } from './SessionMenu'
 
-type Filter = 'all' | 'razh' | Provider | 'active' | 'pinned'
+/** The list shows the sessions run in RAZH; the provider tabs narrow it to Claude's or Codex's. */
+type Filter = 'razh' | Provider
 const FILTERS: SegmentOption<Filter>[] = [
-  { value: 'all', label: 'All sessions', icon: IconAll, iconClass: 'text-ink' },
   { value: 'razh', label: 'RAZH sessions', icon: RazhMark, iconClass: 'text-ink' },
   { value: 'claude', label: 'Claude', icon: IconClaude, iconClass: 'size-3.5 text-claude' },
   { value: 'codex', label: 'Codex', icon: IconCodex, iconClass: 'size-3.5 text-codex' },
-  { value: 'active', label: 'Active', icon: IconActive, iconClass: 'text-running' },
-  { value: 'pinned', label: 'Pinned', icon: IconPin, iconClass: 'text-pin' },
 ]
 /** What the list says when nothing is left to show: a search miss, the archive, or the picked filter. */
 function emptyList(q: string, archived: boolean, filter: Filter): ComponentProps<typeof EmptyState> {
   if (q) return { icon: IconSearch, hue: 250, title: 'No match', children: `No session matches “${q}”.` }
   if (archived) return { icon: IconArchive, hue: 70, title: 'Nothing archived', children: 'Right-click a session or a project to archive it.' }
-  switch (filter) {
-    case 'all':
-      return { icon: IconInbox, hue: 250, title: 'No sessions yet', children: 'Start one with the pen button above.' }
-    case 'active':
-      return { icon: IconActive, hue: 155, title: 'Nothing running', children: 'Sessions open here or in a terminal show up here.' }
-    case 'pinned':
-      return { icon: IconPin, hue: 25, title: 'No pinned sessions', children: 'Right-click a session to pin it.' }
-    case 'razh':
-      return { icon: RazhMark, hue: 300, title: 'Nothing run here yet', children: 'Sessions you start or resume in RAZH show up here.' }
-    default:
-      return { icon: filter === 'claude' ? IconClaude : IconCodex, hue: filter === 'claude' ? 40 : 180, title: `No ${PROVIDER_LABEL[filter]} sessions yet` }
+  if (filter === 'razh') return { icon: RazhMark, hue: 300, title: 'Nothing run here yet', children: 'Start one with the pen button above, or search to resume one from a terminal.' }
+  return {
+    icon: filter === 'claude' ? IconClaude : IconCodex,
+    hue: filter === 'claude' ? 40 : 180,
+    title: `No ${PROVIDER_LABEL[filter]} sessions here yet`,
+    children: 'Sessions you start or resume in RAZH show up here.',
   }
 }
 
@@ -70,18 +60,10 @@ function loadSet(key: string) {
   }
 }
 
-/**
- * Sessions alive right now, the ones with a green dot: driven by this app
- * (started or resumed here, not yet closed) or open in a terminal.
- */
-const isActive = (s: SessionRow) => s.runStatus !== undefined || s.livePid !== undefined
-
-function keep(s: SessionRow, filter: Filter, pinned: Set<string>) {
-  if (filter === 'all') return true
-  if (filter === 'active') return isActive(s)
-  if (filter === 'pinned') return pinned.has(s.sessionId)
-  if (filter === 'razh') return !!s.razh
-  return s.provider === filter
+/** Browsing lists only sessions run in RAZH; a search reaches every session, so one from a terminal can still be resumed. */
+function keep(s: SessionRow, filter: Filter, searching: boolean) {
+  if (!searching && !s.razh) return false
+  return filter === 'razh' || s.provider === filter
 }
 /** Sessions shown per project before "Show more". */
 const PAGE = 5
@@ -142,7 +124,7 @@ export function SessionList({ selected, onSelect }: { selected?: string; onSelec
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<Filter>(() => {
     const saved = localStorage.getItem(FILTER_KEY)
-    return FILTERS.find((f) => f.value === saved)?.value ?? 'all'
+    return FILTERS.find((f) => f.value === saved)?.value ?? 'razh'
   })
   const [pinned, setPinnedState] = useState(() => loadSet(PINNED_KEY))
   const q = useDeferredValue(query.trim())
@@ -225,21 +207,14 @@ export function SessionList({ selected, onSelect }: { selected?: string; onSelec
     const listed = new Set(sessions.data?.map((s) => s.sessionId))
     const fresh = sessions.data ? pendings.filter((p) => !listed.has(p.sessionId)).map(pendingRow) : []
     for (const s of [...fresh, ...(listedRows ?? [])]) {
-      if (!matches(s, q) || !keep(s, filter, pinned) || !!s.archived !== archivedView) continue
+      if (!matches(s, q) || !keep(s, filter, q.length > 0) || !!s.archived !== archivedView) continue
       const key = s.cwd ?? 'Unknown'
       byProject.set(key, [...(byProject.get(key) ?? []), s])
     }
     // Projects ordered by their most recent session.
     return [...byProject.entries()].sort((a, b) => b[1][0].lastModified - a[1][0].lastModified)
-  }, [sessions.data, listedRows, pendings, q, filter, pinned, archivedView])
+  }, [sessions.data, listedRows, pendings, q, filter, archivedView])
 
-  // Tooltips carry the counts the icon-only tabs cannot show.
-  const activeCount = listedRows?.filter(isActive).length ?? 0
-  const pinnedCount = listedRows?.filter((s) => pinned.has(s.sessionId)).length ?? 0
-  const tabs = FILTERS.map((f) => {
-    const n = f.value === 'active' ? activeCount : f.value === 'pinned' ? pinnedCount : 0
-    return n ? { ...f, label: `${f.label} (${n})` } : f
-  })
   const byProvider = filter === 'claude' || filter === 'codex'
 
   // The open session is read while the window is in view; activity that lands while away stays unread.
@@ -284,7 +259,7 @@ export function SessionList({ selected, onSelect }: { selected?: string; onSelec
       <Segmented
         label="Show sessions from"
         value={filter}
-        options={tabs}
+        options={FILTERS}
         onChange={(v) => {
           setFilter(v)
           localStorage.setItem(FILTER_KEY, v)
@@ -461,7 +436,7 @@ export function SessionList({ selected, onSelect }: { selected?: string; onSelec
                                       )}
                                       <span className={cn('truncate text-xs', unread(s) ? 'font-semibold' : 'font-medium')}>{s.summary}</span>
                                       <span className="ml-auto flex shrink-0 items-center gap-1.5">
-                                        {pinned.has(s.sessionId) && filter !== 'pinned' && (
+                                        {pinned.has(s.sessionId) && (
                                           <IconPin aria-label="Pinned" role="img" className={cn('size-3', active ? 'text-paper/70' : 'text-pin')} />
                                         )}
                                         <AnimatePresence initial={false}>

@@ -6,7 +6,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useModelInfo } from '../new/models'
 import { addPending } from '../new/pending'
 import { loadPrefs, MODES, parseModel } from '../new/prefs'
-import { carriedMode } from '../useLiveSession'
+import { carriedModeOf } from '../useLiveSession'
 import { FolderCommand } from './FolderCommand'
 import { api } from '@/lib/api'
 import { projectName } from '@/lib/format'
@@ -39,7 +39,7 @@ export function NewSessionMenu({
   const info = useModelInfo(prefs.model)
   const effort = info?.supportedEffortLevels?.includes(prefs.effort) ? prefs.effort : undefined
   // Read on every open, like the prefs: the open session may have switched modes since.
-  const carried = open ? carriedMode(currentSessionId) : undefined
+  const carried = open ? carriedModeOf(currentSessionId) : undefined
   const mode = carried ?? prefs.mode
   const modeLabel = MODES.find((m) => m.value === mode)?.label ?? 'Ask'
 

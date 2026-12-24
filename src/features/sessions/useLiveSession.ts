@@ -51,15 +51,21 @@ const initial = (status: RunStatus = 'idle'): LiveState => ({ status, tail: [], 
 const seenModes = new Map<string, { mode: PermissionMode; afterPlan?: PermissionMode }>()
 
 /**
- * The mode a new session started from this one should take: the session's
- * own, or the one plan mode returns to (a fresh session never starts in plan).
- * Undefined when this tab has not heard the session's mode.
+ * The mode a new session started from one in `mode` should take: the one
+ * plan mode returns to while planning (a fresh session never starts in plan),
+ * else the mode itself. Undefined for a mode the app does not offer (the CLI's
+ * auto or dontAsk) or one not known, so the New session default applies
+ * instead of Ask.
  */
-export function carriedMode(sessionId?: string): AppMode | undefined {
+export function carriedMode(mode?: PermissionMode, afterPlan?: PermissionMode): AppMode | undefined {
+  const m = mode === 'plan' ? afterPlan : mode
+  return m === 'default' || m === 'acceptEdits' || m === 'bypassPermissions' ? m : undefined
+}
+
+/** `carriedMode` of a session this tab has heard from. */
+export function carriedModeOf(sessionId?: string) {
   const seen = sessionId ? seenModes.get(sessionId) : undefined
-  if (!seen) return undefined
-  const mode = seen.mode === 'plan' ? (seen.afterPlan ?? 'default') : seen.mode
-  return mode === 'acceptEdits' || mode === 'bypassPermissions' ? mode : 'default'
+  return seen && carriedMode(seen.mode, seen.afterPlan)
 }
 
 export function useLiveSession(sessionId: string | undefined, provider: Provider = 'claude', initialStatus?: RunStatus) {

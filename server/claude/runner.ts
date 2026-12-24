@@ -361,6 +361,16 @@ export function createRunner(
 
     // The CLI reports its mode at start and whenever it changes (e.g. leaving plan mode after approval).
     if (msg.type === 'system' && (msg.subtype === 'init' || msg.subtype === 'status') && msg.permissionMode && msg.permissionMode !== run.mode) {
+      // Leaving plan mode returns to the mode from before it, whoever approved the plan. An approval answered on
+      // the phone (Remote Control) never passes through `decide`, so the CLI lands on its own pick (auto or default).
+      const back = afterPlan.get(sessionId)
+      if (run.mode === 'plan' && msg.permissionMode !== 'plan' && back && back !== msg.permissionMode && (back !== 'bypassPermissions' || run.canBypass)) {
+        noteMode(sessionId, run.mode, back)
+        run.mode = back
+        run.q.setPermissionMode(back).catch((err) => console.error('Could not restore the mode after plan mode:', err))
+        publish(sessionId, { type: 'status', sessionId, status: run.status, error: run.error, ...modeFields(sessionId, run.mode) })
+        return
+      }
       noteMode(sessionId, run.mode, msg.permissionMode)
       run.mode = msg.permissionMode
       publish(sessionId, { type: 'status', sessionId, status: run.status, error: run.error, ...modeFields(sessionId, run.mode) })
